@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { guessEncoding } from '../../app/js/archive/names.js'
 import { crc32 } from '../../app/js/core/crc32.js'
 import { defaultMode, engineSupported } from '../../app/js/launch/engine-support.js'
+import { Issues } from '../../app/js/launch/issues.js'
 import { LogBook, redactLine } from '../../app/js/launch/log-book.js'
 import { legacyKey, parseArgs, Profile } from '../../app/js/launch/profiles.js'
 import { analyzePixels } from '../../app/js/launch/screen-watch.js'
@@ -57,10 +58,74 @@ test('壊れた記憶や、使えない保存領域でも続けられる', async
   const storage = memoryStorage()
   storage.getItem = () => '{壊れた'
   assert.equal((await Profile.load(exes, storage)).last, '')
-  const closed = { getItem() { throw new Error('x') }, setItem() { throw new Error('x') }, removeItem() { throw new Error('x') } }
-  const profile = await Profile.load(exes, closed)
+  const refuse = () => { throw new Error('x') }
+  for (const closed of [{ getItem: refuse, setItem: refuse, removeItem: refuse }, null]) {
+    const profile = await Profile.load(exes, closed)
+    assert.equal(profile.available, false)
+    assert.equal(profile.save('a.exe', {}), false)
+    assert.equal(profile.forget(), true, '何も記憶していない')
+    assert.equal(profile.get('a.exe').args, '')
+  }
+})
+
+test('localStorage を参照しただけで例外になっても、記憶なしとして続ける', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError') } })
+  try {
+    const profile = await Profile.load([{ path: 'a.exe', size: 1 }])
+    assert.equal(profile.available, false)
+    assert.equal(profile.last, '')
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  }
+})
+
+test('読めるが書けない・消せないときは、失敗を戻り値で伝える', async () => {
+  const storage = memoryStorage()
+  storage.setItem = () => { throw new DOMException('', 'QuotaExceededError') }
+  storage.removeItem = () => { throw new Error('x') }
+  const profile = await Profile.load([{ path: 'a.exe', size: 1 }], storage)
+  assert.equal(profile.available, true)
   assert.equal(profile.save('a.exe', {}), false)
-  profile.forget()
+  assert.equal(profile.forget(), false)
+})
+
+test('Wine の出力から、続行できる警告と、起動や続行を妨げるエラーを区別する', () => {
+  const missing = owner => `0024:err:module:import_dll Library foo.dll (which is needed by L"D:\\\\ゲーム\\\\${owner}") not found`
+  const plugin = new Issues()
+  assert.equal(plugin.read(missing('plugin.dll')).level, 'warn')
+  assert.match(plugin.list[0].text, /^plugin\.dll に必要な DLL（foo\.dll）/)
+  assert.equal(plugin.blocking, false)
+  assert.equal(plugin.read(missing('plugin.dll')), null, '同じ内容は重ねない')
+
+  const main = new Issues()
+  main.read(missing('game.exe'))
+  main.read(missing('game.exe').replace('foo', 'bar'))
+  main.read(missing('other.dll').replace('0024', '0030'))
+  main.read('0024:err:module:loader_init Importing dlls for L"D:\\\\ゲーム\\\\game.exe" failed, status c0000135')
+  assert.deepEqual(main.list.map(({ level, code }) => [level, code]), [['warn', 'dll-missing'], ['error', 'start-failed']])
+  assert.match(main.list[1].text, /^game\.exe を起動できません。必要な DLL（foo\.dll、bar\.dll）/)
+  assert.equal(main.blocking, true)
+
+  const level = line => new Issues().read(line)?.code ?? null
+  assert.equal(level('wine: Unhandled page fault on write access to 00000010 at address 00402424 (thread 0024), starting debugger...'), 'unhandled')
+  assert.equal(level('wine: Unhandled exception code c0000409 at address 7B012345 (thread 0024), starting debugger...'), 'unhandled')
+  assert.equal(level('wine: Unhandled exception 0xe06d7363 in thread 24 at address 7B01F1D0 (thread 0024), starting debugger...'), 'unhandled')
+  assert.equal(level('wine: Call from 7B01F1D0 to unimplemented function d3dx9_43.dll.Foo, aborting'), 'unimplemented')
+  assert.equal(level('wine: failed to open L"D:\\\\a.exe": c0000135'), 'cannot-open')
+  for (const normal of ['Showing Window', '00a8:err:ntoskrnl:ZwLoadDriver failed to create driver L"x": c00000e5', '00f0:err:vulkan:vulkan_init_once Wine was built without Vulkan support.']) assert.equal(level(normal), null)
+})
+
+test('確認した異常は表示を妨げず、新しい異常で再び知らせる', () => {
+  const issues = new Issues()
+  issues.add('error', 'a', 'x')
+  issues.acknowledge()
+  assert.equal(issues.blocking, false)
+  issues.add('warn', 'b', 'y')
+  assert.equal(issues.unread, true)
+  for (let i = 0; i < 100; i++) issues.add('warn', 'c', 'z' + i)
+  assert.ok(issues.list.length <= 20)
 })
 
 test('引数は 1 行に 1 つ', () => {

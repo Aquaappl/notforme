@@ -37,17 +37,32 @@ function fromLegacy(old) {
 
 export const defaults = () => ({ dir: '@auto', args: '', japanese: true, mode: defaultMode() })
 
+/** サイトのデータ保存を禁止しているブラウザでは、localStorage を参照しただけで例外になる。 */
+function browserStorage() {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 記憶は補助の機能なので、読み書きも削除も、失敗を理由に選択や起動を止めない。
+ * 使えないことは available と戻り値で伝え、画面に表示する。
+ */
 export class Profile {
-  static async load(exes, storage = globalThis.localStorage) {
+  static async load(exes, storage = browserStorage()) {
     const profile = new Profile()
     profile.storage = storage
-    profile.key = PREFIX + await digest(exeKey(exes))
-    profile.legacy = legacyKey(exes)
+    profile.available = false
     let saved = null
     try {
+      profile.key = PREFIX + await digest(exeKey(exes))
+      profile.legacy = legacyKey(exes)
       saved = parse(storage.getItem(profile.key)) ?? fromLegacy(parse(storage.getItem(profile.legacy)))
+      profile.available = true
     } catch {
-      // 保存領域が使えない環境では、記憶なしとして続ける
+      // 記憶なしとして続ける
     }
     profile.last = typeof saved?.last === 'string' ? saved.last : ''
     profile.items = saved?.items && typeof saved.items === 'object' ? saved.items : {}
@@ -61,6 +76,7 @@ export class Profile {
 
   /** @returns {boolean} 保存できたか */
   save(path, settings) {
+    if (!this.available) return false
     this.last = path
     this.items = { ...this.items, [path]: settings }
     try {
@@ -72,14 +88,17 @@ export class Profile {
     }
   }
 
+  /** @returns {boolean} 記憶が残っていないと言えるか */
   forget() {
     this.last = ''
     this.items = {}
+    if (!this.available) return true
     try {
       this.storage.removeItem(this.key)
       this.storage.removeItem(this.legacy)
+      return true
     } catch {
-      // 保存領域が使えない環境では、消すものもない
+      return false
     }
   }
 }

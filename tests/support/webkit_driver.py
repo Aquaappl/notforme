@@ -98,6 +98,10 @@ class Driver:
             elif op == 'files':
                 self.pending_files = command['paths']
                 reply()
+            elif op == 'init-script':
+                view.get_user_content_manager().add_script(WebKit.UserScript.new(
+                    command['source'], WebKit.UserContentInjectedFrames.ALL_FRAMES, WebKit.UserScriptInjectionTime.START, None, None))
+                reply()
             elif op == 'answers':
                 self.answers = command['answers']
                 reply()

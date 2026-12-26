@@ -4,16 +4,19 @@ import { DATA_FILE, LEGACY_FILE, lockName, opfsAvailable, openDir, ROOT_DIR, RUN
 /**
  * Web Locks で名前を確保する。取れなければ null、取れたら解放関数を返す。
  * ロックはタブが閉じる・落ちると自動で外れるので、残骸の判定に使える。
+ *
+ * サイトのデータ保存を禁止しているブラウザでは、API があっても要求が SecurityError になる。
+ * 排他は安全のための補助なので起動は止めず、API がない場合と同じく unavailable を返す。
  */
-export function tryLock(name) {
-  if (!navigator.locks) return Promise.resolve(() => {})
-  return new Promise((resolve, reject) => {
+export function tryLock(name, unavailable = () => {}) {
+  if (!navigator.locks) return Promise.resolve(unavailable)
+  return new Promise(resolve => {
     navigator.locks
       .request(lockName(name), { ifAvailable: true }, lock => {
         if (!lock) return resolve(null)
         return new Promise(release => resolve(release))
       })
-      .catch(reject)
+      .catch(() => resolve(unavailable))
   })
 }
 
@@ -90,8 +93,8 @@ export async function sweepSessions() {
   const names = []
   for await (const name of sessions.keys()) names.push(name)
   for (const name of names) {
-    // Web Locks がないと使用中かどうか分からないため、自動では消さない。
-    const release = navigator.locks ? await tryLock('session:' + name) : null
+    // Web Locks が使えないと使用中かどうか分からないため、自動では消さない。
+    const release = await tryLock('session:' + name, null)
     if (!release) {
       inUse++
       continue

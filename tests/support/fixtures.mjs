@@ -1,6 +1,6 @@
 // テスト用データの生成。巨大なファイルはリポジトリに入れず、毎回ここで作る。
 import { execFileSync } from 'node:child_process'
-import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -239,17 +239,34 @@ export function bigDeflate(size, seed = 7) {
 
 // ---- EXE ----
 
-const PROBE = join(ROOT, 'test-results/probe.exe')
+const BUILD = join(ROOT, 'test-results/fixtures')
+const compiler = () => process.env.MINGW_CC || 'i686-w64-mingw32-gcc'
 
-/** 検証用 EXE を、ソースから 1 度だけビルドする。 */
-export function probeExe() {
-  if (!existsSync(PROBE)) {
-    mkdirSync(dirname(PROBE), { recursive: true })
-    const compiler = process.env.MINGW_CC || 'i686-w64-mingw32-gcc'
-    execFileSync(compiler, ['-municode', '-mwindows', '-O1', '-s', '-Wno-unused', '-o', PROBE, join(ROOT, 'tests/fixtures/probe.c'), '-lshell32', '-lgdi32'], { stdio: 'inherit' })
+/** ソースが変わったときだけ、mingw でビルドし直す。 */
+function build(name, sources, command) {
+  const output = join(BUILD, name)
+  const newest = Math.max(...sources.map(source => statSync(join(ROOT, 'tests/fixtures', source)).mtimeMs))
+  if (!existsSync(output) || statSync(output).mtimeMs < newest) {
+    mkdirSync(BUILD, { recursive: true })
+    command(output)
   }
-  return readFileSync(PROBE)
+  return readFileSync(output)
 }
+const run = (command, args) => execFileSync(command, args, { cwd: join(ROOT, 'tests/fixtures'), stdio: 'inherit' })
+
+/** 検証用 EXE。 */
+export const probeExe = () => build('probe.exe', ['probe.c'], output =>
+  run(compiler(), ['-municode', '-mwindows', '-O1', '-s', '-Wno-unused', '-o', output, 'probe.c', '-lshell32', '-lgdi32']))
+
+// どこにも存在しない DLL の関数を呼ぶ、EXE とプラグイン DLL
+const importLibrary = () => {
+  const library = join(BUILD, 'libnovel04missing.a')
+  run(compiler().replace(/gcc[\w-]*$/, 'dlltool'), ['-k', '-d', 'missing.def', '-l', library])
+  return library
+}
+const needsMissing = flags => output => run(compiler(), [...flags, '-O1', '-s', '-o', output, 'needs-missing.c', importLibrary()])
+export const missingDllExe = () => build('needs-missing.exe', ['needs-missing.c', 'missing.def'], needsMissing(['-mwindows']))
+export const brokenPlugin = () => build('plugin.dll', ['needs-missing.c', 'missing.def'], needsMissing(['-shared', '-DPLUGIN']))
 
 /** 判定だけに使う、ヘッダーしかない EXE。 */
 export function fakeExe({ machine = 0x14c, magic = 0x10b, characteristics = 0x102, clr = false, padding = 0 } = {}) {

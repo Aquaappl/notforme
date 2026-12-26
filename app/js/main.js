@@ -13,7 +13,7 @@ import { buildTouchPad } from './launch/touch-pad.js'
 import { MEMORY_FALLBACK_LIMIT } from './launch/limits.js'
 import { opfsAvailable } from './storage/scope.js'
 import { prepareRuntimeImage } from './storage/runtime-image.js'
-import { removeRuntimeCache, sweepSessions } from './storage/session-store.js'
+import { removeRuntimeCache, sweepSessions, tryLock } from './storage/session-store.js'
 
 const $ = id => document.getElementById(id)
 const AUTO = '@auto'
@@ -102,7 +102,7 @@ function openWith(kind, read) {
       selection = null
       $('choices').hidden = true
       await opened.store?.dispose()
-      throw error
+      throw toNovelError(error, 'inspect')
     }
   })
 }
@@ -122,10 +122,12 @@ async function applySelection({ files, store = null, info: archive = null, flat 
   if (flat) notes.push('フォルダの階層を取得できませんでした。サブフォルダのある作品は、iOS 18.4 以降に更新するか ZIP64 で選択してください。')
   if (info.caseConflicts) notes.push(`大文字と小文字だけが違う名前が ${info.caseConflicts} 件あります。Windows とは動作が異なる可能性があります。`)
   const runnable = info.exes.filter(exe => exe.runnable)
+  if (profile && !profile.available) notes.push('このブラウザの設定により、起動設定を記憶できません。記憶なしで、そのまま起動できます。')
   if (!runnable.length) notes.push('起動できる 32 ビット x86 の EXE がありません。64 ビットの作品には対応していません。')
   const reading = await checkReading(info)
   if (reading) notes.push(reading)
-  showMessage(notes.length ? 'warn' : 'ok', notes.join('\n') || (runnable.length > 1 ? '起動する EXE を選択してください。' : '起動する EXE を確認してください。'))
+  if (runnable.length) notes.push(runnable.length > 1 ? '起動する EXE を選択してください。' : '起動する EXE を確認してください。')
+  showMessage(notes.length > 1 || !runnable.length ? 'warn' : 'ok', notes.join('\n'))
 }
 
 /** 選んだファイルの途中や末尾まで、ゲームと同じ経路で読めるかを起動前に確かめる。 */
@@ -169,7 +171,7 @@ function renderSelection(info, archive) {
   const remembered = runnable.some(item => item.path === profile?.last)
   exe.value = remembered ? profile.last : runnable.length === 1 ? runnable[0].path : ''
   $('remember').checked = remembered
-  $('remember').disabled = selection.trial
+  $('remember').disabled = !profile?.available
   renderExe()
   $('choices').hidden = false
 }
@@ -265,12 +267,28 @@ $('trial').onclick = () => runTask('runtime', async signal => {
 
 const launcher = new Launcher($('screen'), {
   log,
-  onStatus({ kind, text }) {
+  onStatus({ kind, text, issues }) {
     if ($('status').textContent !== text) $('status').textContent = text
     $('status').dataset.kind = kind
+    renderIssues(issues)
   },
 })
 buildTouchPad($('pad'), () => launcher.window)
+
+/** 異常は、描画の状態とは別の欄に残す。1 秒ごとに呼ばれるため、変わったときだけ書き換える。 */
+function renderIssues(issues) {
+  const key = issues.map(({ level, text }) => level + text).join('\n')
+  if ($('issues').dataset.key === key) return
+  $('issues').dataset.key = key
+  $('issues').hidden = !issues.length
+  $('issueList').replaceChildren(...issues.toReversed().map(({ level, text }) => {
+    const item = document.createElement('li')
+    item.dataset.level = level
+    item.textContent = `${level === 'error' ? 'エラー' : '警告'}: ${text}`
+    return item
+  }))
+}
+$('closeIssues').onclick = () => launcher.acknowledge()
 
 $('play').onclick = () => runTask('launch', async signal => {
   const program = $('exe').value
@@ -281,9 +299,10 @@ $('play').onclick = () => runTask('launch', async signal => {
     })
   }
   const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, mode: $('mode').value }
-  let saved = true
-  if ($('remember').checked) saved = selection.profile?.save(program, settings) ?? true
-  else selection.profile?.forget()
+  const { profile } = selection
+  const warnings = []
+  if ($('remember').checked && profile?.save(program, settings) === false) warnings.push('起動設定を記憶できませんでした。今回は記憶せずに起動します。')
+  if (!$('remember').checked && profile?.forget() === false) warnings.push('以前に記憶した起動設定を削除できませんでした。')
 
   showProgress({ stage: 'runtime' })
   const { wineImage: image } = await manifest
@@ -303,9 +322,8 @@ $('play').onclick = () => runTask('launch', async signal => {
     mode: settings.mode,
     image,
     wineImage: file,
-  })
+  }, warnings)
   log.event('launch', { mode: settings.mode, japanese: settings.japanese, args: parseArgs(settings.args).length })
-  if (!saved) showMessage('warn', '起動設定を記憶できませんでした。今回は記憶せずに起動しました。')
   $('home').hidden = true
   $('stage').hidden = false
   scrollTo(0, 0)
@@ -357,13 +375,20 @@ $('copyLog').onclick = async () => {
 
 // ---- 診断と一時データ ----
 
+async function canLock() {
+  const release = await tryLock('check', null)
+  release?.()
+  return Boolean(release)
+}
+
 $('runChecks').onclick = () => runTask('selftest', async () => {
   const known = testKnownBytes()
   const lines = [
     ['実行環境（WebAssembly）', engineSupported() ? '対応しています' : `対応していません。${ENGINE_REQUIREMENT}`],
     ['同期の範囲読み込み', known.ok ? '正常' : '異常: ' + known.reason],
     ['端末内の一時領域（OPFS）', await opfsAvailable() ? '使用できます（書き込み時に毎回読み戻して確認）' : '使えません（プライベートブラウズの可能性）。圧縮 ZIP は 16 MiB まで'],
-    ['タブ間の排他（Web Locks）', navigator.locks ? '使用できます' : '使えません。複数のタブで開かないでください'],
+    ['タブ間の排他（Web Locks）', await canLock() ? '使用できます' : '使えません。複数のタブで開かないでください'],
+    ['起動設定の記憶', (await Profile.load([])).available ? '使用できます' : '使えません（ブラウザがサイトのデータ保存を禁止しています）'],
     ['フォルダ選択', 'webkitdirectory' in HTMLInputElement.prototype ? '項目あり（iPhone は iOS 18.4 以降で動作）' : '使えません。ZIP64 を使用してください'],
   ]
   if (selection) {

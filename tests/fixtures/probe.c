@@ -8,7 +8,10 @@
 //   write <パス> <位置> <文字列>  既存ファイルを読み書きで開き、書き換えて読み戻す
 //   create <パス> <文字列>        新しいファイルを作る
 //   truncate <パス> <長さ>
+//   load <DLL>                    任意の DLL を読み込む。失敗しても続ける
+//   crash                         不正なアドレスを読んで異常終了する
 //   window                        ウィンドウを開き、入力を D:\probe-events.txt に記録する
+//                                 （空白キーで plugin.dll の読み込み、Esc で異常終了）
 //   exit <コード>
 #include <windows.h>
 #include <shellapi.h>
@@ -115,9 +118,20 @@ static void truncate_file(const wchar_t *path, const wchar_t *length) {
     CloseHandle(file);
 }
 
+static void load(const wchar_t *path, void (*report)(const wchar_t *, ...)) {
+    HMODULE module = LoadLibraryW(path);
+    report(L"load ok=%d error=%lu", module != 0, module ? 0 : GetLastError());
+}
+
+static void crash(void) { *(volatile int *)0x10 = 1; }
+
 static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     switch (message) {
-    case WM_KEYDOWN: event(L"keydown %u", (unsigned)w); break;
+    case WM_KEYDOWN:
+        event(L"keydown %u", (unsigned)w);
+        if (w == VK_SPACE) load(L"D:\\plugin.dll", event);
+        if (w == VK_ESCAPE) crash();
+        break;
     case WM_KEYUP: event(L"keyup %u", (unsigned)w); break;
     case WM_LBUTTONDOWN: event(L"ldown %d %d", (short)LOWORD(l), (short)HIWORD(l)); break;
     case WM_LBUTTONUP: event(L"lup"); break;
@@ -180,6 +194,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR command, int 
         else if (!wcscmp(name, L"write")) { a = NEXT; b = NEXT; c = NEXT; write_text(a, b, c, OPEN_EXISTING); }
         else if (!wcscmp(name, L"create")) { a = NEXT; b = NEXT; write_text(a, L"0", b, CREATE_NEW); }
         else if (!wcscmp(name, L"truncate")) { a = NEXT; b = NEXT; truncate_file(a, b); }
+        else if (!wcscmp(name, L"load")) load(NEXT, put);
+        else if (!wcscmp(name, L"crash")) crash();
         else if (!wcscmp(name, L"window")) { put(L"done"); show_window(instance); }
         else if (!wcscmp(name, L"exit")) code = _wtoi(NEXT);
         else if (!wcscmp(name, L"--")) break;

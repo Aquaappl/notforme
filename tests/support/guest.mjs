@@ -45,6 +45,19 @@ export async function probe(page, args, options = {}) {
 
 export const readStatus = page => page.eval(() => ({ kind: document.querySelector('#status').dataset.kind, text: document.querySelector('#status').textContent }))
 
+/** 描画の状態とは別に表示される、異常の一覧。 */
+export const readIssues = page => page.eval(() => (document.querySelector('#issues').hidden ? [] : [...document.querySelectorAll('#issueList li')].map(item => [item.dataset.level, item.textContent])))
+
+export async function pressPad(page, label) {
+  await page.eval(async label => {
+    const button = [...document.querySelectorAll('#pad button')].find(item => item.textContent === label)
+    button.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, bubbles: true, cancelable: true }))
+    await new Promise(resolve => setTimeout(resolve, 400))
+    button.dispatchEvent(new PointerEvent('pointerup', { pointerId: 9, bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 400))
+  }, label)
+}
+
 export async function quit(page) {
   await page.eval(() => document.querySelector('#quit').click())
   await page.waitFor(() => document.querySelector('#stage').hidden, { what: '終了' })

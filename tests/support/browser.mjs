@@ -1,6 +1,6 @@
 // Chromium（Playwright）と WebKit（WebKitGTK）を、同じ手順で操作するための共通の窓口。
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -64,6 +64,8 @@ class ChromiumPage extends Page {
   close() { return this.page.close() }
 
   resize(width, height) { return this.page.setViewportSize({ width, height }) }
+  /** 以後の読み込みで、ページのスクリプトより先に実行する。 */
+  before(fn) { return this.page.addInitScript(`(${fn})()`) }
 
   async pick(button, paths) {
     // 幅が狭いと、Playwright からのフォルダの受け渡しが終わらない（最小のページでも再現する）
@@ -76,9 +78,14 @@ class ChromiumPage extends Page {
   }
 }
 
-async function launchChromium({ mobile = false } = {}) {
+async function launchChromium({ mobile = false, blockSiteData = false } = {}) {
   const { chromium } = await import('playwright')
   const profile = mkdtempSync(join(tmpdir(), 'novel04-chromium-'))
+  if (blockSiteData) {
+    // 設定画面の「サイトがデバイスにデータを保存することを許可しない」と同じ状態
+    mkdirSync(join(profile, 'Default'), { recursive: true })
+    writeFileSync(join(profile, 'Default/Preferences'), JSON.stringify({ profile: { default_content_setting_values: { cookies: 2 } } }))
+  }
   const context = await chromium.launchPersistentContext(profile, {
     executablePath: process.env.NOVEL_CHROMIUM || undefined,
     viewport: DESKTOP,
@@ -117,6 +124,7 @@ class WebKitPage extends Page {
   eval(fn, ...args) { return this.driver.send({ op: 'eval', view: this.name, fn: String(fn), args }) }
   screenshot(name) { return this.driver.send({ op: 'screenshot', view: this.name, path: join(RESULTS, name + '.png') }) }
   async resize() {} // 大きさは起動時に決まる
+  before(fn) { return this.driver.send({ op: 'init-script', view: this.name, source: `(${fn})()` }) }
   answer(...answers) { return this.driver.send({ op: 'answers', answers }) }
   close() { return this.driver.send({ op: 'close', view: this.name }) }
 
@@ -212,13 +220,14 @@ export const launchBrowser = options => (BROWSER === 'webkit' ? launchWebKit(opt
 export async function openPlayer(options = {}) {
   const server = await serve(process.env.NOVEL_DIST || join(ROOT, 'dist'))
   const browser = await launchBrowser(options)
-  const open = async () => {
+  const open = async before => {
     const page = await browser.newPage()
+    if (before) await page.before(before)
     await page.goto(server.url)
     await page.waitFor(() => window.novelReady, { what: 'main.js の読み込み' })
     return page
   }
-  const page = await open()
+  const page = await open(options.before)
   return {
     server, browser, page,
     newTab: open,
@@ -237,6 +246,7 @@ export const readUi = page => page.eval(() => {
     message: $('message').hidden ? '' : $('message').textContent,
     kind: $('message').dataset.kind,
     choices: !$('choices').hidden,
+    canRemember: !$('remember').disabled,
     size: $('reportSize').textContent,
     format: $('reportFormat').textContent,
     exeReport: $('reportExe').textContent,

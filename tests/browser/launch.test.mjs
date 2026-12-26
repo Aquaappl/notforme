@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 import { BROWSER, openPlayer, pickAndRead, idle, readUi } from '../support/browser.mjs'
 import { fakeExe, fakeX64, probeExe, remove, tempDir, writeTree, writeZip } from '../support/fixtures.mjs'
-import { driveSnapshot, launch, localLog, probe, publicLog, quit, readGuestFile, readStatus, START_TIMEOUT } from '../support/guest.mjs'
+import { driveSnapshot, launch, localLog, pressPad, probe, publicLog, quit, readGuestFile, readStatus, START_TIMEOUT } from '../support/guest.mjs'
 
 let player, page, dir
 before(async () => {
@@ -141,20 +141,7 @@ test('日本語の画面が描かれ、キー・クリック・右クリック�
   await probe(page, ['window'])
   await untilDrawn()
   await page.screenshot('japanese-window')
-  await page.eval(async () => {
-    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-    const press = async label => {
-      const button = [...document.querySelectorAll('#pad button')].find(item => item.textContent === label)
-      button.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, bubbles: true, cancelable: true }))
-      await sleep(400)
-      button.dispatchEvent(new PointerEvent('pointerup', { pointerId: 9, bubbles: true }))
-      await sleep(400)
-    }
-    await press('決定')
-    await press('↑')
-    await press('Z')
-    await press('右クリック')
-  })
+  for (const label of ['決定', '↑', 'Z', '右クリック']) await pressPad(page, label)
   const wanted = ['keydown 13', 'keyup 13', 'keydown 38', 'keyup 38', 'keydown 90', 'keyup 90', 'rdown', 'rup']
   let events = []
   for (let i = 0; i < 40 && !wanted.every(name => events.includes(name)); i++) {

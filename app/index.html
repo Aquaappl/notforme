@@ -96,7 +96,13 @@
     <button type="button" id="fullscreen" hidden>全画面</button>
     <button type="button" id="openLog">ログ</button>
   </nav>
-  <div id="status" role="status"></div>
+  <div id="condition">
+    <div id="status" role="status"></div>
+    <div id="issues" role="alert" hidden>
+      <ul id="issueList"></ul>
+      <button type="button" id="closeIssues" class="quiet">確認した</button>
+    </div>
+  </div>
   <div id="screen"></div>
   <div id="pad" aria-label="操作ボタン"></div>
 </section>

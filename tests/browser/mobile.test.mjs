@@ -72,4 +72,21 @@ test('実行画面が画面内に収まり、タップがクリックとして�
   await page.screenshot('mobile-landscape')
   const landscape = await fits()
   assert.ok(landscape.pad && landscape.right && landscape.canvas && landscape.height > 240, JSON.stringify(landscape))
+
+  // 異常の表示が出ても、操作ボタンが画面の外へ押し出されない
+  await page.eval(() => {
+    window.novelHost.log('0024:err:module:import_dll Library とても長い名前の部品.dll (which is needed by L"D:\\\\とても長い名前のプラグイン.dll") not found', true)
+    window.novelHost.log('wine: Unhandled page fault on read access to 00000000 at address 00401000 (thread 0024), starting debugger...', true)
+  })
+  for (const [name, width, height] of [['mobile-issues-landscape', 740, 340], ['mobile-issues', 393, 740]]) {
+    await page.resize(width, height)
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await page.screenshot(name)
+    const box = await fits()
+    assert.ok(box.pad && box.right && box.canvas, name + JSON.stringify(box))
+    assert.equal(await page.eval(() => {
+      const button = document.querySelector('#closeIssues').getBoundingClientRect()
+      return document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)?.id
+    }), 'closeIssues', name + ': 「確認した」がほかの部品に隠れている')
+  }
 })
