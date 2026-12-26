@@ -20,6 +20,7 @@ function bootSimulator() {
   const device = list.find(item => item.name.startsWith('iPhone'))
   if (device.state !== 'Booted') execFileSync('xcrun', ['simctl', 'boot', device.udid])
   execFileSync('xcrun', ['simctl', 'bootstatus', device.udid, '-b'], { stdio: 'ignore' })
+  execFileSync('xcrun', ['simctl', 'launch', device.udid, 'com.apple.mobilesafari'], { stdio: 'ignore' })
   return { udid: device.udid, name: device.name, version: version(runtime).join('.') }
 }
 
@@ -53,15 +54,22 @@ async function connect(driver, simulator, url) {
       await sleep(1000)
     }
   }
-  const { sessionId, capabilities } = await request('POST', '/session', {
-    capabilities: {
-      alwaysMatch: {
-        browserName: 'safari',
-        unhandledPromptBehavior: 'accept',
-        ...(simulator && { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': simulator.udid }),
-      },
-    },
-  })
+  const alwaysMatch = {
+    browserName: 'safari',
+    unhandledPromptBehavior: 'accept',
+    ...(simulator && { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': simulator.udid }),
+  }
+  let created
+  for (let attempt = 1; !created; attempt++) {
+    try {
+      created = await request('POST', '/session', { capabilities: { alwaysMatch } })
+    } catch (error) {
+      // 作りたてのシミュレータでは、Safari の初回起動が接続の制限時間に間に合わないことがある
+      if (attempt === 5) throw error
+      await sleep(20000)
+    }
+  }
+  const { sessionId, capabilities } = created
   const session = '/session/' + sessionId
   await request('POST', session + '/timeouts', { script: 280000, pageLoad: 120000 })
 

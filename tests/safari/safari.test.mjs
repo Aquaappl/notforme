@@ -28,7 +28,7 @@ before(async () => {
   ])
   server = await serve(site)
   page = await openSafari(server.url)
-}, { timeout: 600000 })
+}, { timeout: 900000 })
 after(async () => {
   await page?.close()
   await server?.close()

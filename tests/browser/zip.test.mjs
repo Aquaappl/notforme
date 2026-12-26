@@ -123,14 +123,15 @@ test('空き容量が足りなければ、展開を始める前に必要量を�
 test('使用量の見積もりだけが大きいときは、拒否せずに確認して続ける', async () => {
   // WebKit は、一時データを消した後も使用量を大きめに返し続ける
   await page.eval(() => {
-    window.realEstimate = navigator.storage.estimate
-    navigator.storage.estimate = async () => ({ quota: 100 * 2 ** 20, usage: 95 * 2 ** 20 })
+    // navigator.storage へ直接代入すると、WebKit では GC でラッパーごと消えることがある
+    window.realEstimate = StorageManager.prototype.estimate
+    StorageManager.prototype.estimate = async () => ({ quota: 100 * 2 ** 20, usage: 95 * 2 ** 20 })
   })
   const path = join(dir, 'tight.zip')
   writeZip(path, [{ name: 'a.bin', data: bigDeflate(20 * MiB), method: 8 }, exe])
   page.dialogs.length = 0
   const ui = await pickAndRead(page, 'zip', path)
-  await page.eval(() => { navigator.storage.estimate = window.realEstimate })
+  await page.eval(() => { StorageManager.prototype.estimate = window.realEstimate })
   assert.match(page.dialogs.join(), /空き容量が足りず、途中で失敗する可能性/)
   assert.equal(ui.kind, 'ok', ui.message)
 })
@@ -140,7 +141,7 @@ test('展開の途中で容量が尽きても、残骸を消して理由を伝�
   const cdp = await page.page.context().newCDPSession(page.page)
   const { origin } = new URL(player.server.url)
   // 見積もり（estimate）は足りると答えるが、実際の書き込みは途中で失敗する状況を作る
-  await page.eval(() => { navigator.storage.estimate = async () => ({ quota: 1e12, usage: 0 }) })
+  await page.eval(() => { StorageManager.prototype.estimate = async () => ({ quota: 1e12, usage: 0 }) })
   await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 150 * MiB })
   const ui = await pickAndRead(page, 'zip', path)
   await cdp.send('Storage.overrideQuotaForOrigin', { origin })
