@@ -20,7 +20,7 @@ iPhone の Safari を主な対象とする、端末内だけで動くノベル�
 | 無圧縮の ZIP / ZIP64 | 必要な範囲だけ | 不要 |
 | 圧縮（Deflate）ZIP | 端末内の一時領域へ展開 | 展開後の大きさ |
 
-必要な環境は iOS / Safari 16.4 以降です。iPhone でのフォルダ選択には iOS 18.4 以降が必要です。
+必要な環境は iOS / Safari 18.4 以降です。Boxedwine 26R2 が使う WebAssembly の機能と、iPhone でのフォルダ選択が、どちらもこの版から使えます。
 
 ### 対象外
 

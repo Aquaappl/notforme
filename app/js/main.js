@@ -1,10 +1,11 @@
-import { isAbort, STAGES, toNovelError } from './core/errors.js'
+import { isAbort, NovelError, STAGES, toNovelError } from './core/errors.js'
 import { humanSize } from './core/format.js'
 import { openZip } from './archive/zip-open.js'
 import { fromDrop, fromFileList } from './files/folder.js'
 import { inspectFiles } from './files/inspect.js'
 import { dirName } from './files/paths.js'
 import { crossCheck, testKnownBytes } from './drive/selftest.js'
+import { ENGINE_REQUIREMENT, engineSupported } from './launch/engine-support.js'
 import { Launcher } from './launch/launcher.js'
 import { LogBook } from './launch/log-book.js'
 import { parseArgs, Profile } from './launch/profiles.js'
@@ -271,6 +272,11 @@ buildTouchPad($('pad'), () => launcher.window)
 $('play').onclick = () => runTask('launch', async signal => {
   const program = $('exe').value
   if (!program || !selection) return
+  if (!engineSupported()) {
+    throw new NovelError('launch', 'engine-unsupported', 'このブラウザでは、Windows の実行環境を動かせません。', {
+      hint: ENGINE_REQUIREMENT + 'ロックダウンモードを使っている場合は、このサイトだけ除外してください。',
+    })
+  }
   const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, mode: $('mode').value }
   let saved = true
   if ($('remember').checked) saved = selection.profile?.save(program, settings) ?? true
@@ -351,6 +357,7 @@ $('copyLog').onclick = async () => {
 $('runChecks').onclick = () => runTask('selftest', async () => {
   const known = testKnownBytes()
   const lines = [
+    ['実行環境（WebAssembly）', engineSupported() ? '対応しています' : `対応していません。${ENGINE_REQUIREMENT}`],
     ['同期の範囲読み込み', known.ok ? '正常' : '異常: ' + known.reason],
     ['端末内の一時領域（OPFS）', await opfsAvailable() ? '使用できます（書き込み時に毎回読み戻して確認）' : '使えません（プライベートブラウズの可能性）。圧縮 ZIP は 16 MiB まで'],
     ['タブ間の排他（Web Locks）', navigator.locks ? '使用できます' : '使えません。複数のタブで開かないでください'],
