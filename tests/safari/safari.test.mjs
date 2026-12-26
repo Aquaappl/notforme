@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test'
 import { ROOT } from '../../scripts/deps.mjs'
 import { serve } from '../../scripts/serve.mjs'
 import { bigDeflate, MiB, remove, tempDir, writeZip } from '../support/fixtures.mjs'
-import { openSafari, PLATFORM } from '../support/safari.mjs'
+import { openSafari } from '../support/safari.mjs'
 
 const BIG = 330 * MiB + 77
 let server, page, dir, big
@@ -36,16 +36,76 @@ after(async () => {
 })
 
 const idle = () => page.waitFor(() => document.querySelector('#progress').hidden && !document.querySelector('#pickZip').disabled, { timeout: 240000, what: '準備処理の完了' })
-const drawn = async name => {
-  await page.waitFor(() => ['ok', 'error'].includes(document.querySelector('#status').dataset.kind), { timeout: 600000, interval: 1000, what: '描画の検出' })
-  await new Promise(resolve => setTimeout(resolve, 4000))
-  await page.screenshot(name)
-  return page.eval(() => {
+
+/** 実行画面の状態を、CI のログだけで追えるようにまとめて出力する。 */
+async function report(t) {
+  const state = await page.eval(async () => {
+    const frame = document.querySelector('#screen iframe').contentWindow
+    const rate = (schedule, ms = 2000) => new Promise(resolve => {
+      let count = 0
+      const end = performance.now() + ms
+      const step = () => { count++; performance.now() < end ? schedule(step) : resolve(Math.round(count / ms * 1000)) }
+      schedule(step)
+      setTimeout(() => resolve(Math.round(count / ms * 1000)), ms * 2)
+    })
+    const copy = document.createElement('canvas')
+    copy.width = 400
+    copy.height = 300
+    const context = copy.getContext('2d')
+    for (const canvas of frame.document.querySelectorAll('canvas')) context.drawImage(canvas, 0, 0, 400, 300)
+    const { data } = context.getImageData(0, 0, 400, 300)
+    let white = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 250 && data[i + 1] > 250 && data[i + 2] > 250) white++
     document.querySelector('#openLog').click()
     const log = document.querySelector('#logText').value
     document.querySelector('#closeLog').click()
-    return { kind: document.querySelector('#status').dataset.kind, text: document.querySelector('#status').textContent, log }
+    return {
+      kind: document.querySelector('#status').dataset.kind, text: document.querySelector('#status').textContent, log, white: white / 120000,
+      facts: {
+        visibility: document.visibilityState, focus: document.hasFocus(),
+        frames: await rate(step => frame.requestAnimationFrame(step)), timers: await rate(step => frame.setTimeout(step, 0)),
+        wasmMiB: frame.Module.HEAPU32.buffer.byteLength / 1048576, modules: frame.Module.wasmJitRuntimeModuleCount,
+      },
+      activity: (window.activity ?? []).join('\n'), image: copy.toDataURL('image/jpeg', 0.5),
+    }
   })
+  for (const line of [state.text, JSON.stringify(state.facts), ...state.log.split('\n').slice(0, 60), ...state.activity.split('\n'), state.image]) t.diagnostic(line)
+  return state
+}
+
+/** メモ帳を開き、白い編集領域が描かれるまで待つ。 */
+async function openNotepad(t, mode) {
+  await page.eval(mode => {
+    const exe = document.querySelector('#exe')
+    exe.value = '作品/start.exe'
+    exe.dispatchEvent(new Event('change'))
+    document.querySelector('#args').value = '/wait\nnotepad.exe'
+    document.querySelector('#mode').value = mode
+    document.querySelector('#play').click()
+  }, mode)
+  await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 240000, what: '実行画面への切り替え' })
+  const started = Date.now()
+  await page.eval(() => {
+    // 命令実行数の行は通常のログでは捨てているので、診断のために控える
+    window.activity = []
+    const { log } = window.novelHost
+    window.novelHost.log = (text, isError) => {
+      if (/MIPS|ran main loop/.test(text)) window.activity.push(Math.round(performance.now() / 1000) + 's ' + text)
+      log(text, isError)
+    }
+  })
+  try {
+    await page.waitFor(() => ['ok', 'error'].includes(document.querySelector('#status').dataset.kind), { timeout: 300000, interval: 1000, what: '描画の検出' })
+    t.diagnostic(`${mode}: 描画の検出まで ${Date.now() - started} ms`)
+    await new Promise(resolve => setTimeout(resolve, 5000))
+  } finally {
+    await page.screenshot('notepad-' + mode)
+    var state = await report(t)
+    await page.eval(() => document.querySelector('#quit').click())
+  }
+  assert.equal(state.kind, 'ok', state.text)
+  assert.match(state.log, /\[selftest\] ok=true/)
+  assert.ok(state.white > 0.2, `メモ帳の白い領域の割合 ${state.white}`)
 }
 
 test('読み込み経路の自己診断', async t => {
@@ -109,30 +169,6 @@ test('展開後 320 MiB 以上の Deflate ZIP を開き、内容を照合する'
   assert.deepEqual(actual, ranges.map(([offset, length]) => crc32(big.expect(offset, length))))
 })
 
-test('ZIP の中の start.exe からメモ帳を開き、画面に描かれる', { timeout: 900000 }, async t => {
-  await page.eval(() => {
-    const exe = document.querySelector('#exe')
-    exe.value = '作品/start.exe'
-    exe.dispatchEvent(new Event('change'))
-    document.querySelector('#args').value = '/wait\nnotepad.exe'
-    document.querySelector('#play').click()
-  })
-  await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 240000, what: '実行画面への切り替え' })
-  const { kind, text, log } = await drawn('notepad')
-  for (const line of log.split('\n').slice(0, 60)) t.diagnostic(line)
-  assert.equal(kind, 'ok', text)
-  assert.match(log, /\[selftest\] ok=true/)
-  const white = await page.eval(() => {
-    const copy = document.createElement('canvas')
-    copy.width = 400
-    copy.height = 300
-    const context = copy.getContext('2d')
-    for (const canvas of document.querySelector('#screen iframe').contentDocument.querySelectorAll('canvas')) context.drawImage(canvas, 0, 0, 400, 300)
-    const { data } = context.getImageData(0, 0, 400, 300)
-    let count = 0
-    for (let i = 0; i < data.length; i += 4) if (data[i] > 250 && data[i + 1] > 250 && data[i + 2] > 250) count++
-    return count / 120000
-  })
-  assert.ok(white > 0.2, `メモ帳の白い領域の割合 ${white}`)
-  t.diagnostic(`${PLATFORM}: メモ帳を確認`)
-})
+for (const [mode, name] of [['jit', '標準（JIT）'], ['interpreter', '互換（JIT なし）']]) {
+  test(`ZIP の中の start.exe からメモ帳を開き、画面に描かれる: ${name}`, { timeout: 700000 }, t => openNotepad(t, mode))
+}

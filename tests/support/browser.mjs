@@ -128,14 +128,15 @@ class WebKitPage extends Page {
 
 async function launchWebKit({ ephemeral = false, mobile = false } = {}) {
   const profile = ephemeral ? null : mkdtempSync(join(tmpdir(), 'novel04-webkit-'))
+  // 接続先は 127.0.0.1 だけ。空文字を入れると GLib が壊れたプロキシとして扱うため、変数ごと除く
+  const withoutProxy = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(https?|all)_proxy$/i.test(name)))
   const python = process.env.WEBKIT_PYTHON || '/usr/bin/python3'
   const child = spawn('xvfb-run', ['-a', '-s', '-screen 0 1400x1000x24', 'dbus-run-session', '--', python, join(ROOT, 'tests/support/webkit_driver.py'), ...(profile ? [profile] : [])], {
     detached: true,
     stdio: ['pipe', 'pipe', process.env.WEBKIT_VERBOSE ? 'inherit' : 'ignore'],
     env: {
-      ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', GDK_BACKEND: 'x11', GTK_A11Y: 'none', LIBGL_ALWAYS_SOFTWARE: '1',
+      ...withoutProxy, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', GDK_BACKEND: 'x11', GTK_A11Y: 'none', LIBGL_ALWAYS_SOFTWARE: '1',
       WEBKIT_DISABLE_DMABUF_RENDERER: '1', WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1',
-      HTTP_PROXY: '', HTTPS_PROXY: '', http_proxy: '', https_proxy: '',
       ...(mobile && { VIEW_WIDTH: '393', VIEW_HEIGHT: '740' }),
     },
   })
