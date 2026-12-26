@@ -1,0 +1,11 @@
+// 古い Safari では main.js（ES モジュール）を解釈できず、何も起きない画面になる。
+// 古い構文だけで書き、読み込み後も準備が終わっていなければ理由を表示する。
+addEventListener('load', function () {
+  setTimeout(function () {
+    if (window.novelReady) return
+    var message = document.getElementById('message')
+    message.hidden = false
+    message.setAttribute('data-kind', 'error')
+    message.textContent = 'このブラウザでは起動できません。iOS 16.4 / Safari 16.4 以降に更新するか、ページを再読み込みしてください。'
+  }, 1500)
+})
