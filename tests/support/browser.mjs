@@ -88,6 +88,8 @@ async function launchChromium({ mobile = false, blockSiteData = false } = {}) {
   }
   const context = await chromium.launchPersistentContext(profile, {
     executablePath: process.env.NOVEL_CHROMIUM || undefined,
+    // 既定の headless shell は設定ファイルを読まない。サイトの設定を変える試験だけ、通常版を使う
+    ...(blockSiteData && !process.env.NOVEL_CHROMIUM && { channel: 'chromium' }),
     viewport: DESKTOP,
     ...(mobile && { deviceScaleFactor: 2, hasTouch: true }),
     env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' }, // 日本語名のファイルを開くために必要
