@@ -27,9 +27,9 @@ export async function openSafari(url) {
   mkdirSync(RESULTS, { recursive: true })
   const simulator = PLATFORM === 'ios-simulator' ? bootSimulator() : null
   const driver = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit' })
-  const request = async (method, path, body) => {
+  const request = async (method, path, body, timeout = 300000) => {
     const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
-      method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(300000),
+      method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout),
     })
     const { value } = await response.json()
     if (value?.error) throw new Error(`${value.error}: ${value.message}`)
@@ -82,7 +82,7 @@ export async function openSafari(url) {
       writeFileSync(join(RESULTS, name + '.png'), Buffer.from(await request('GET', session + '/screenshot'), 'base64'))
     },
     async close() {
-      await request('DELETE', session).catch(() => {})
+      await request('DELETE', session, undefined, 15000).catch(() => {})
       driver.kill()
     },
   }
