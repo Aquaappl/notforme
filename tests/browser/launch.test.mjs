@@ -59,7 +59,7 @@ test('Wine の start.exe から開いたメモ帳が、画面に描かれる', a
   assert.ok(snapshot.cacheBytes <= snapshot.cacheLimit)
   assert.match(await publicLog(page), /\[wine-image\] mode=range/, 'Wine の実行環境が範囲読み込みされている')
   await quit(page)
-  assert.equal(await page.eval(() => document.querySelector('#screen').children.length), 0, '終了後に iframe が残らない')
+  assert.equal(await page.eval(() => document.querySelector('#frame').children.length), 0, '終了後に iframe が残らない')
 })
 
 test('階層・日本語名・空白を含む引数・作業フォルダが、そのままゲームに届く', async () => {

@@ -140,6 +140,6 @@ export class LogBook {
   }
 
   publicText(environment = '') {
-    return this.#text('open', 'NOVEL 04 公開用ログ（作品名・パス・引数・例外の本文を除去済み）', environment)
+    return this.#text('open', 'NOVEL 04 公開用ログ（名前・パス・引数・例外の本文を除去済み）', environment)
   }
 }
