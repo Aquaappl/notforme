@@ -248,8 +248,13 @@ export const readUi = page => page.eval(() => {
 })
 
 export async function pickAndRead(page, kind, paths) {
+  // 選択が届く前に「準備は終わっている」と判定しないよう、change を待ってから進む
+  await page.eval(() => {
+    window.picked = false
+    for (const input of document.querySelectorAll('input[type=file]')) input.addEventListener('change', () => { window.picked = true }, { once: true })
+  })
   await page.pick(kind === 'zip' ? '#pickZip' : '#pickFolder', paths)
-  await sleep(100)
+  await page.waitFor(() => window.picked, { what: 'ファイル選択の反映' })
   await idle(page)
   return readUi(page)
 }
