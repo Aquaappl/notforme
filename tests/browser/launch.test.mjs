@@ -165,11 +165,30 @@ test('日本語の画面が描かれ、キー・クリック・右クリック�
   await quit(page)
 })
 
-test('互換モード（JIT なし）でも起動する', { skip: BROWSER === 'webkit' && 'インタープリタは遅いため Chromium でのみ確認する' }, async () => {
+test('既定の実行方式は WebKit だけ JIT なしで、もう一方の方式でも起動する', async () => {
+  const [normal, other] = BROWSER === 'webkit' ? ['interpreter', 'jit'] : ['jit', 'interpreter']
   await pickAndRead(page, 'folder', join(dir, '入力'))
-  const lines = await probe(page, ['info'], { mode: 'interpreter' })
+  assert.equal(await page.eval(() => document.querySelector('#mode').value), normal)
+  const lines = await probe(page, ['info'], { mode: other })
   assert.match(lines.join('\n'), /info acp=932/)
-  assert.match(await page.eval(() => document.querySelector('#screen iframe').contentWindow.location.pathname), /runtime\/st\/boxedwine\.html$/)
+  const path = await page.eval(() => document.querySelector('#screen iframe').contentWindow.location.pathname)
+  assert.ok(path.endsWith(other === 'jit' ? '/runtime/st-jit/boxedwine.html' : '/runtime/st/boxedwine.html'), path)
+  await quit(page)
+})
+
+test('画素を取得できない環境では、起動成功とも背景だけとも言わない', async () => {
+  await pickAndRead(page, 'folder', join(dir, '入力'))
+  await launch(page, { args: ['window'] })
+  await page.eval(() => {
+    const wait = setInterval(() => {
+      const inner = document.querySelector('#screen iframe')?.contentWindow
+      if (!inner?.CanvasRenderingContext2D) return
+      inner.CanvasRenderingContext2D.prototype.getImageData = () => { throw new inner.DOMException('', 'InvalidStateError') }
+      clearInterval(wait)
+    }, 1)
+  })
+  await page.waitFor(() => /自動では判定できません/.test(document.querySelector('#status').textContent), { timeout: START_TIMEOUT, what: '判定できない旨の表示' })
+  assert.equal((await readStatus(page)).kind, 'warn')
   await quit(page)
 })
 

@@ -2,7 +2,7 @@ import { NovelError, STAGES, toNovelError } from '../core/errors.js'
 import { tryLock } from '../storage/session-store.js'
 
 const MODES = { jit: 'st-jit', interpreter: 'st' }
-const SLOW_AFTER = 180
+const SLOW_AFTER = 90
 
 function runtimeUrl({ mode, japanese, image }) {
   const query = new URLSearchParams({
@@ -47,7 +47,7 @@ export class Launcher {
       throw new NovelError('launch', 'already-running', '別のタブで実行中です。', { hint: '同時に動かすとメモリが足りなくなります。先にもう一方を終了してください。' })
     }
     this.release = release
-    this.state = { screen: '', failed: false, stage: 'runtime', windowed: false, since: performance.now() }
+    this.state = { screen: '', failed: false, stage: 'runtime', windowed: false, since: performance.now(), mode: launch.mode }
     window.novelHost = this.#host(launch)
     this.#show()
     // 前回のメモリを確実に手放すため、iframe は使い回さず毎回作り直す。
@@ -156,7 +156,10 @@ export class Launcher {
     }
     if (state.screen === 'content') return status('ok', '画面の描画を検出しました。作品の画面かどうかは目で確かめてください。')
     if (state.drawn) return status('warn', '背景だけの表示に戻りました。プログラムが終了した可能性があります。')
-    const slow = seconds >= SLOW_AFTER ? ' 時間がかかりすぎています。ログを確認してください。' : ''
+    if (state.screen === 'unknown') return status('warn', '画面の内容を自動では判定できません。作品の画面が出ているか、目で確かめてください。')
+    const slow = seconds < SLOW_AFTER ? ''
+      : state.mode === 'jit' ? ' 終了して、実行方式を「互換（JIT なし）」にすると進む場合があります。'
+        : ' 時間がかかりすぎています。ログを確認してください。'
     if (state.windowed || state.screen === 'background') {
       return status('warn', `背景だけが表示されています（${seconds} 秒経過）。作品の画面はまだ確認できていません。${slow}`)
     }

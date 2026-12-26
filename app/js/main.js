@@ -5,10 +5,10 @@ import { fromDrop, fromFileList } from './files/folder.js'
 import { inspectFiles } from './files/inspect.js'
 import { dirName } from './files/paths.js'
 import { crossCheck, testKnownBytes } from './drive/selftest.js'
-import { ENGINE_REQUIREMENT, engineSupported } from './launch/engine-support.js'
+import { ENGINE_REQUIREMENT, engineSupported, isWebKit } from './launch/engine-support.js'
 import { Launcher } from './launch/launcher.js'
 import { LogBook } from './launch/log-book.js'
-import { parseArgs, Profile } from './launch/profiles.js'
+import { defaults, parseArgs, Profile } from './launch/profiles.js'
 import { buildTouchPad } from './launch/touch-pad.js'
 import { MEMORY_FALLBACK_LIMIT } from './launch/limits.js'
 import { opfsAvailable } from './storage/scope.js'
@@ -177,18 +177,21 @@ function renderSelection(info, archive) {
 function renderExe() {
   const path = $('exe').value
   const found = selection?.info.exes.find(exe => exe.path === path)
-  const { dir, args, japanese, mode } = selection?.profile?.get(path) ?? { dir: AUTO, args: '', japanese: true, mode: 'jit' }
+  const { dir, args, japanese, mode } = selection?.profile?.get(path) ?? defaults()
   $('workDir').value = dir
   if ($('workDir').selectedIndex < 0) $('workDir').value = AUTO
   $('args').value = args
   $('japanese').checked = japanese
   $('mode').value = mode
-  if ($('mode').selectedIndex < 0) $('mode').value = 'jit'
+  if ($('mode').selectedIndex < 0) $('mode').value = defaults().mode
   $('exeNote').textContent = found ? [found.role + '（名前からの推定）', found.note].filter(Boolean).join('。') : ''
   $('play').disabled = !path
 }
 
 $('exe').onchange = renderExe
+$('modeHint').textContent = isWebKit()
+  ? 'Safari では「互換」が既定です。「高速」は、青い背景のまま作品の画面が出ないことを確認しています。'
+  : '「高速」で画面が出ない場合や途中で止まる場合は、「互換」を試してください。'
 
 // 同じファイルを選び直しても change が起きるよう、開く直前に空へ戻す。
 // 選択の後に消すと、iOS が用意した一時コピーの寿命に影響しないとは言い切れないため避ける。

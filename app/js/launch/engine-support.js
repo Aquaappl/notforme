@@ -20,3 +20,13 @@ export function engineSupported() {
     return false
   }
 }
+
+/**
+ * 既定の実行方式。WebKit では JIT を使わない。
+ *
+ * iOS の Safari 26.5（シミュレータ・arm64）では、JIT ありだと Wine の起動後も青い背景のまま
+ * 作品のウィンドウが描かれず、JIT なしだと同じ条件で表示された。iOS のブラウザは Chrome なども
+ * 含めてすべて WebKit なので、名前ではなくエンジンの提供元で判定する。
+ */
+export const isWebKit = (vendor = globalThis.navigator?.vendor ?? '') => vendor.startsWith('Apple')
+export const defaultMode = vendor => (isWebKit(vendor) ? 'interpreter' : 'jit')

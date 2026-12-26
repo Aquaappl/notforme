@@ -37,16 +37,26 @@ export class ScreenWatch {
   }
 
   check() {
-    const { context, document } = this
-    context.clearRect(0, 0, WIDTH, HEIGHT)
-    for (const id of ['canvas', 'boxedwine-webgl-canvas-0']) {
-      const canvas = document.getElementById(id)
-      if (canvas?.width && canvas.height) context.drawImage(canvas, 0, 0, WIDTH, HEIGHT)
-    }
-    const result = analyzePixels(context.getImageData(0, 0, WIDTH, HEIGHT).data)
+    const result = this.#sample()
     if (result.state === this.last) return
     this.last = result.state
     this.onChange(result)
+  }
+
+  #sample() {
+    const { context, document } = this
+    try {
+      context.clearRect(0, 0, WIDTH, HEIGHT)
+      for (const id of ['canvas', 'boxedwine-webgl-canvas-0']) {
+        const canvas = document.getElementById(id)
+        if (canvas?.width && canvas.height) context.drawImage(canvas, 0, 0, WIDTH, HEIGHT)
+      }
+      return analyzePixels(context.getImageData(0, 0, WIDTH, HEIGHT).data)
+    } catch {
+      // GPU を使えない仮想マシンの Safari では、画素の取得が InvalidStateError になる。
+      // 「背景だけ」とも「描画あり」とも言えないので、判定できないことをそのまま伝える。
+      return { state: 'unknown', other: 0 }
+    }
   }
 
   stop() {

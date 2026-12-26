@@ -64,10 +64,10 @@
       <label class="check"><input type="checkbox" id="japanese" checked> 日本語環境で起動する（文字コード 932・日本語フォント）</label>
       <label for="mode">実行方式</label>
       <select id="mode">
-        <option value="jit">標準（JIT）</option>
-        <option value="interpreter">互換（JIT なし・低速）</option>
+        <option value="jit">高速（JIT）</option>
+        <option value="interpreter">互換（JIT なし）</option>
       </select>
-      <p class="hint">標準で止まる場合の切り分けに、互換を試せます。</p>
+      <p id="modeHint" class="hint"></p>
       <label class="check"><input type="checkbox" id="remember"> 起動設定をこのブラウザに記憶する</label>
       <p class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
     </details>

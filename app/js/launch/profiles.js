@@ -1,4 +1,5 @@
 // 起動設定の記憶。利用者が選んだときだけ、このブラウザの localStorage に保存する。
+import { defaultMode } from './engine-support.js'
 
 const PREFIX = 'novel04-profile-'
 
@@ -34,6 +35,8 @@ function fromLegacy(old) {
   return { last: old.last, items }
 }
 
+export const defaults = () => ({ dir: '@auto', args: '', japanese: true, mode: defaultMode() })
+
 export class Profile {
   static async load(exes, storage = globalThis.localStorage) {
     const profile = new Profile()
@@ -53,7 +56,7 @@ export class Profile {
 
   get(path) {
     const item = Object.hasOwn(this.items, path) ? this.items[path] : null
-    return { dir: '@auto', args: '', japanese: true, mode: 'jit', ...item }
+    return { ...defaults(), ...item }
   }
 
   /** @returns {boolean} 保存できたか */

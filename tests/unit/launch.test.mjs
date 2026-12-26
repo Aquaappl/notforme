@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { guessEncoding } from '../../app/js/archive/names.js'
 import { crc32 } from '../../app/js/core/crc32.js'
+import { defaultMode, engineSupported } from '../../app/js/launch/engine-support.js'
 import { LogBook, redactLine } from '../../app/js/launch/log-book.js'
 import { legacyKey, parseArgs, Profile } from '../../app/js/launch/profiles.js'
 import { analyzePixels } from '../../app/js/launch/screen-watch.js'
@@ -27,6 +28,13 @@ test('起動設定を EXE ごとに記憶し、消せる', async () => {
   assert.deepEqual(again.get('__proto__').dir, '@auto')
   again.forget()
   assert.equal(storage.map.size, 0)
+})
+
+test('既定の実行方式は、WebKit だけ JIT なし', () => {
+  assert.equal(defaultMode('Apple Computer, Inc.'), 'interpreter')
+  assert.equal(defaultMode('Google Inc.'), 'jit')
+  assert.equal(defaultMode(''), 'jit')
+  assert.equal(typeof engineSupported(), 'boolean')
 })
 
 test('NOVEL 03 の設定を引き継ぐ', async () => {
