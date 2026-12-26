@@ -22,7 +22,9 @@ jobs:
         with:
           node-version: 22
       - run: npm run build
+      - run: cp tests/fixtures/ops.zip dist/
       - run: sudo safaridriver --enable
       - run: node tests/safari/diag.mjs
         env:
           SAFARI_PLATFORM: ${{ matrix.platform }}
+          VARIANTS: jitRecord
