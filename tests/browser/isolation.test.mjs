@@ -163,6 +163,18 @@ test('同期読み込みが壊れていれば自己診断で検出し、小さ�
   await tab.close()
 })
 
+test('実行環境に対応しないブラウザでは、約 100 MB を取得する前に知らせる', async () => {
+  const tab = await player.newTab()
+  await tab.eval(() => { WebAssembly.validate = () => false })
+  await pickAndRead(tab, 'folder', join(dir, 'b'))
+  player.server.requests.length = 0
+  await click(tab, 'play')
+  await idle(tab)
+  assert.match((await readUi(tab)).message, /実行環境を動かせません[\s\S]*Safari 18\.4 以降/)
+  assert.deepEqual(player.server.requests, [])
+  await tab.close()
+})
+
 test('選択後にファイルが消えたら、ブラウザではなくファイルの問題として伝える', async () => {
   const root = writeTree(join(dir, 'gone'), { 'g.exe': probeExe(), 'g.xp3': Buffer.alloc(3 * MiB, 1) })
   assert.equal((await pickAndRead(page, 'folder', root)).kind, 'ok')
