@@ -77,7 +77,7 @@ async function connect(driver, simulator, url) {
     version: `${capabilities.browserName} ${capabilities.browserVersion}（${simulator ? `iOS シミュレータ ${simulator.version}・${simulator.name}` : 'macOS'}）`,
     async eval(fn, ...args) {
       const script = `const done = arguments[arguments.length - 1]; const args = [...arguments].slice(0, -1);
-        (async () => (${fn})(...args))().then(value => done({ value }), error => done({ error: String(error?.stack || error) }))`
+        (async () => (${fn})(...args))().then(value => done({ value }), error => done({ error: [error?.name, error?.message, error?.stack].join(' | ') }))`
       const result = await request('POST', session + '/execute/async', { script, args })
       if (result?.error) throw new Error('ページ内の例外: ' + result.error)
       return result?.value
