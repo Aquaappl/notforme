@@ -46,6 +46,11 @@ const result = async (button, pattern) => {
   await click(button)
   return page.waitFor(() => document.querySelector('#logResult').textContent, { what: '結果の表示' }).then(text => assert.match(text, pattern))
 }
+/** 書き出した内容に、作品の実行中の記録があり、秘密の文字列がない。 */
+function exported(content) {
+  assert.match(content, /\[unhandled\] type=other/)
+  assert.doesNotMatch(content, SECRET)
+}
 const text = () => page.eval(() => document.querySelector('#logText').value)
 
 test('何も選んでいなくても、ホームからログを開ける', async () => {
@@ -99,7 +104,10 @@ test('起動・描画後の DLL エラー・終了の後も、ログが残る', 
   await page.eval(() => window.novelHost.log('0024:err:module:import_dll Library himitsu.dll (which is needed by L"D:\\\\himitsu.exe") not found', true))
   assert.equal(await text(), before)
   assert.deepEqual(await page.eval(() => [document.querySelector('#logText').selectionStart, document.querySelector('#logText').selectionEnd, document.querySelector('#refreshLog').hidden]), [3, 12, false])
+  // 作品が Wine の異常終了に似せた文を出しても、その文は公開用に載せない
+  await page.eval(() => window.novelHost.log('wine: Unhandled himitsu player name at address 12345678', true))
   await click('#refreshLog')
+  assert.match(await text(), /エラー Wine の実行 \[unhandled\] type=other drawn=true/)
   assert.match(await text(), /警告 DLL の読み込み \[dll-missing\] dll=other drawn=true/)
   await click('#closeLog')
   await page.waitFor(() => document.activeElement.tagName === 'IFRAME', { what: '閉じたら、作品をすぐ操作できる' })
@@ -110,7 +118,7 @@ test('起動・描画後の DLL エラー・終了の後も、ログが残る', 
   assert.match(await page.eval(() => document.querySelector('#messageText').textContent), /終了しました/)
   await click('#messageLog')
   const log = await text()
-  for (const pattern of [/\[bad|\[not|\[no-|\[zip/, /\[launch\] mode=/, /\[dll-missing\] dll=other drawn=true/, /\[stopped\] drawn=true/]) assert.match(log, pattern)
+  for (const pattern of [/\[bad|\[not|\[no-|\[zip/, /\[launch\] mode=/, /\[dll-missing\] dll=other drawn=true/, /\[unhandled\] type=other/, /\[stopped\] drawn=true/]) assert.match(log, pattern)
   assert.doesNotMatch(log, SECRET, '公開用に、作品名・パス・引数・例外の本文を残さない')
   await click('[name=logKind][value=local]')
   assert.match(await text(), /himitsu の引数/)
@@ -132,6 +140,7 @@ test('コピー: 拒否を成功と言わず、手動でコピーできる状態
   await page.eval(() => { window.fake.clipboard = '' })
   await result('#copyLog', /^コピーしました/)
   assert.equal(await page.eval(() => window.fake.copied), await text())
+  exported(await page.eval(() => window.fake.copied))
 })
 
 test('保存: BOM つき UTF-8 の .txt に、表示どおりの内容を書く', async () => {
@@ -144,6 +153,7 @@ test('保存: BOM つき UTF-8 の .txt に、表示どおりの内容を書く'
   const expected = Buffer.from('\ufeff' + await text())
   assert.match(saved.name, /^novel04-log-public-\d{8}-\d{6}\.txt$/)
   assert.deepEqual(Buffer.from(saved.bytes), expected)
+  exported(Buffer.from(saved.bytes).toString())
   if (!download) return // WebKitGTK のドライバーは、ダウンロードを受け取らない
   const file = await download
   assert.match(file.suggestedFilename(), /^novel04-log-public-[\d-]+\.txt$/)
@@ -157,7 +167,9 @@ test('共有: 取りやめ・拒否を区別し、選んだときだけ 1 ファ
   await result('#shareLog', /共有できませんでした（ブラウザが許可しませんでした）/)
   await page.eval(() => { window.fake.share = '' })
   await result('#shareLog', /渡しました/)
-  assert.equal(await page.eval(async () => (window.fake.shared.files.length === 1 ? window.fake.shared.files[0].text() : '')).then(text => text.replace('\ufeff', '')), await text())
+  const shared = await page.eval(async () => (window.fake.shared.files.length === 1 ? window.fake.shared.files[0].text() : ''))
+  assert.equal(shared.replace('\ufeff', ''), await text())
+  exported(shared)
   await click('#closeLog')
 })
 

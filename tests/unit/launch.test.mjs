@@ -236,3 +236,31 @@ test('CRC-32 は分割しても同じ', () => {
   assert.equal(crc32(bytes), reference(bytes))
   assert.equal(crc32(bytes.subarray(300), crc32(bytes.subarray(0, 300))), reference(bytes))
 })
+
+test('異常終了の種類は、既知の語と 8 桁の番号だけを公開用に載せる', () => {
+  const published = line => {
+    const issues = new Issues()
+    const { level, code, text, facts } = issues.read(line)
+    const log = new LogBook(() => 0)
+    log.engine(line)
+    log.event(code, facts, { detail: text, level, stage: 'wine' })
+    return log.publicText()
+  }
+  for (const [line, type] of [
+    ['wine: Unhandled private player name at address 12345678', 'other'],
+    ['wine: Unhandled himitsu', 'other'],
+    ['wine: Unhandled page fault himitsu at address 12345678', 'other'],
+    ['wine: Unhandled exception himitsu at address 12345678', 'other'],
+    ['wine: Unhandled exception code himitsu at address 12345678', 'other'],
+    ['wine: Unhandled exception code deadbeefcafe at address 12345678', 'other'],
+    ['wine: Unhandled page fault on read access to 00000000 at address 00401000 (thread 0024), starting debugger...', 'page-fault'],
+    ['wine: Unhandled division by zero at address 00401000 (thread 0024), starting debugger...', 'division-by-zero'],
+    ['wine: Unhandled exception 0xe06d7363 in thread 24 at address 7B0113E6 (thread 0024), starting debugger...', '0xe06d7363'],
+  ]) {
+    const text = published(line)
+    assert.match(text, new RegExp(`\\[unhandled\\] type=${type}$`, 'm'), line)
+    assert.doesNotMatch(text, /private|player|himitsu|cafe/i, line)
+  }
+  const status = published('0024:err:module:loader_init Importing dlls for L"D:\\\\himitsu.exe" failed, status 123456789012')
+  assert.match(status, /status=other/)
+})

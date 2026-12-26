@@ -2,6 +2,10 @@
 //
 // US 配列のキーで正しく打てる文字だけなら、キー入力として送る（ほとんどの作品が受け付ける）。
 // それ以外を含むときは、全体を補助プログラム（native/novel-input.c）に渡し、WM_CHAR として届ける。
+//
+// 送信ごとに番号を付け、補助プログラムの応答と照合する。前の送信への遅れた応答は、今の送信の結果にしない。
+// 補助プログラムも、一度受け取った番号は二度と入力しない。遅れた合図が重なっても、文字は 1 回だけ入る。
+// 応答がなかった文字列をそのまま送り直すときは、同じ番号を使う。実は届いていた場合に、二重に入れないため。
 // 送る内容は、ログ、設定、通信のどれにも載せない。
 import { SCAN } from './guest-input.js'
 
@@ -33,6 +37,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 export class TextSender {
   /** @param {import('./guest-input.js').GuestInput} guest */
   constructor(guest, { answerTimeout = ANSWER_TIMEOUT } = {}) {
+    this.lastId = 0
+    this.onLate = null // 応答がなかった送信について、後から届いたと分かったときに呼ぶ
     this.guest = guest
     this.answerTimeout = answerTimeout
     this.busy = false
@@ -41,8 +47,9 @@ export class TextSender {
 
   reset() {
     this.helper = 'none' // none（使わない）/ starting / ready / failed / ended（作品が終わった）
-    this.answer?.({ kind: 'stopped' })
-    this.answer = null
+    this.pending?.answer('stopped')
+    this.pending = null // 応答を待っている送信 { id, answer }
+    this.unconfirmed = null // 応答がなかった最後の送信 { id, text }
   }
 
   /** 作品がすべて終了したか、実行環境が止まった。 */
@@ -53,16 +60,22 @@ export class TextSender {
 
   /** 補助プログラムの出力。@returns 補助プログラムのものだったか */
   read(line) {
-    const [, kind, value] = /novel-input: ([a-z-]+) (\d+)/.exec(line) ?? []
+    const [, kind, number] = /novel-input: ([a-z-]+) (\d+)/.exec(line) ?? []
     if (!kind) return null
+    const value = Number(number) // 送信の結果では送信の番号、それ以外では Windows のエラー番号
     if (kind === 'ready') this.helper = 'ready'
     else if (kind === 'unavailable' || kind === 'start-failed') this.helper = 'failed'
-    else this.answer?.({ kind, value: Number(value) })
-    return { kind, value: Number(value) }
+    else if (this.pending?.id === value) this.pending.answer(kind)
+    else if (this.unconfirmed?.id === value && kind === 'sent') {
+      const { text } = this.unconfirmed
+      this.unconfirmed = null
+      this.onLate?.(text)
+    }
+    return { kind, value }
   }
 
   /**
-   * @returns {Promise<'sent' | 'busy' | 'not-running' | 'too-long' | 'helper-off' | 'helper-starting' | 'no-window' | 'no-answer' | 'failed'>}
+   * @returns {Promise<'sent' | 'busy' | 'not-running' | 'too-long' | 'helper-off' | 'helper-starting' | 'no-window' | 'no-answer' | 'already-sent' | 'failed'>}
    */
   async send(text) {
     if (this.busy) return 'busy'
@@ -98,26 +111,46 @@ export class TextSender {
   async #hand(text) {
     if (this.helper !== 'ready') return this.helper === 'starting' ? 'helper-starting' : 'helper-off'
     const { FS, Uint8Array } = this.guest.getFrame().contentWindow
-    const units = new DataView(new ArrayBuffer(text.length * 2))
-    for (let i = 0; i < text.length; i++) units.setUint16(i * 2, text.charCodeAt(i), true)
-    FS.writeFile(TEXT_FILE, new Uint8Array(new globalThis.Uint8Array(units.buffer)))
+    const id = this.unconfirmed?.text === text ? this.unconfirmed.id : ++this.lastId
+    this.unconfirmed = null
     let timer
-    const answered = new Promise(resolve => {
-      this.answer = resolve
-      timer = setTimeout(() => resolve({ kind: 'no-answer' }), this.answerTimeout)
-    })
-    this.guest.rawKey(SCAN.ScrollLock, true)
-    this.guest.rawKey(SCAN.ScrollLock, false)
-    const { kind } = await answered
-    clearTimeout(timer)
-    this.answer = null
     try {
-      // 後から届いた合図で二重に送られないよう、また内容を残さないよう、すぐに空にする
-      FS.writeFile(TEXT_FILE, new Uint8Array(0))
-    } catch {
-      // 終了済み
+      FS.writeFile(TEXT_FILE, new Uint8Array(encodeRequest(id, text)))
+      const answered = new Promise(answer => {
+        this.pending = { id, answer }
+        timer = setTimeout(() => answer('no-answer'), this.answerTimeout)
+      })
+      this.guest.rawKey(SCAN.ScrollLock, true)
+      this.guest.rawKey(SCAN.ScrollLock, false)
+      const kind = await answered
+      if (kind === 'no-answer') this.unconfirmed = { id, text }
+      return { sent: 'sent', duplicate: 'already-sent', 'no-answer': 'no-answer', 'no-window': 'no-window', stopped: 'not-running' }[kind] ?? 'failed'
+    } finally {
+      clearTimeout(timer)
+      if (this.pending?.id === id) this.pending = null
+      clearRequest(FS, Uint8Array)
     }
-    if (kind === 'sent' || kind === 'no-answer' || kind === 'no-window') return kind
-    return kind === 'stopped' ? 'not-running' : 'failed'
+  }
+}
+
+/** text.bin の内容。送信の番号、文字数（どちらも 32 ビット）、UTF-16LE の文字列。 */
+export function encodeRequest(id, text) {
+  const data = new DataView(new ArrayBuffer(8 + text.length * 2))
+  data.setUint32(0, id, true)
+  data.setUint32(4, text.length, true)
+  for (let i = 0; i < text.length; i++) data.setUint16(8 + i * 2, text.charCodeAt(i), true)
+  return new Uint8Array(data.buffer)
+}
+
+/** 結果にかかわらず、渡した内容を残さない。空にできなければ、ファイルごと消す。 */
+function clearRequest(FS, Uint8Array) {
+  try {
+    FS.writeFile(TEXT_FILE, new Uint8Array(0))
+  } catch {
+    try {
+      FS.unlink(TEXT_FILE)
+    } catch {
+      // 実行環境ごと破棄された後
+    }
   }
 }

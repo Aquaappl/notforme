@@ -7,10 +7,12 @@
 //   novel-input.exe <作品の EXE> [引数...]
 //
 //   1. 作品を、受け取ったコマンドラインのまま起動する（作業フォルダと標準出力は引き継ぐ）
-//   2. Scroll Lock が押されたら、同じ場所の text.bin（UTF-16LE）を読み、前面のウィンドウへ送る
+//   2. Scroll Lock が押されたら、同じ場所の text.bin を読み、前面のウィンドウへ送る
+//      （送信の番号と文字数が 32 ビットずつ、続けて UTF-16LE の文字列）
 //   3. 作品と、作品が起動したプログラムがすべて終わったら、自分も終わる
 //
 // 標準出力へは「novel-input: 」で始まる固定の文と数だけを書く。入力された文字は書かない。
+// 送信の結果には、読んだ番号を添える。一度受け取った番号は、合図が重なっても二度と入力しない。
 // 待機中は何も実行しない。CRT を使わず、読み込む DLL と起動時間を最小にしている。
 #include <windows.h>
 
@@ -43,30 +45,33 @@ static void text_path(wchar_t *path) {
 }
 
 static void send_text(const wchar_t *path) {
-    static wchar_t text[MAX_UNITS];
+    static struct { DWORD id, units; wchar_t text[MAX_UNITS]; } request;
+    static DWORD last;
     static INPUT keys[MAX_UNITS * 2];
     DWORD bytes = 0;
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
     if (file == INVALID_HANDLE_VALUE) { say("unreadable", GetLastError()); return; }
-    if (!ReadFile(file, text, sizeof text, &bytes, 0)) bytes = 0;
+    if (!ReadFile(file, &request, sizeof request, &bytes, 0)) bytes = 0;
     CloseHandle(file);
-    UINT units = bytes / sizeof *text, count = 0;
-    if (!units) return; // 物理キーボードの Scroll Lock など、送る文字がないとき
-    if (!GetForegroundWindow()) { say("no-window", 0); return; }
+    // 物理キーボードの Scroll Lock や、取り消した送信の合図など、送る文字がないとき
+    if (bytes <= 8 || !request.units || request.units > MAX_UNITS || bytes != 8 + request.units * sizeof(wchar_t)) return;
+    UINT units = request.units, count = 0;
+    if (request.id == last) { say("duplicate", request.id); return; }
+    last = request.id;
+    if (!GetForegroundWindow()) { say("no-window", request.id); return; }
     for (UINT i = 0; i < units; i++) {
         for (DWORD up = 0; up <= KEYEVENTF_KEYUP; up += KEYEVENTF_KEYUP) {
             INPUT *key = &keys[count++];
             key->type = INPUT_KEYBOARD;
             key->ki.wVk = 0;
-            key->ki.wScan = text[i];
+            key->ki.wScan = request.text[i];
             key->ki.dwFlags = KEYEVENTF_UNICODE | up;
             key->ki.time = 0;
             key->ki.dwExtraInfo = 0;
         }
     }
     UINT sent = SendInput(count, keys, sizeof *keys);
-    if (sent == count) say("sent", units);
-    else say("blocked", sent / 2);
+    say(sent == count ? "sent" : "blocked", request.id);
 }
 
 /** 作品と子プロセスがすべて終わるのを待つ。 */

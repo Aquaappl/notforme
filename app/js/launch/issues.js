@@ -14,8 +14,13 @@ const UNHANDLED = /^wine: Unhandled (?!exception)([a-z ]+?)(?: on | at | in | \(
 const CANNOT_OPEN = /wine: (failed to open|cannot find|could not load|could not exec)|could not load kernel32/i
 
 // 配布元が決まっている、よく使われる実行時ライブラリ。原因の特定に役立ち、作品を特定できないので公開用ログに載せる。
-const KNOWN_DLL = /^(d3d(8|9|10|11|compiler_\d+|x9_\d+|x10_\d+|x11_\d+)|dinput8?|dsound|ddraw|xinput\d_\d|xaudio2_\d|x3daudio\d_\d|msvc[rp]\d+|vcruntime\d+|ucrtbase|mfc\d+u?|atl\d+|quartz|wmvcore|mf(plat|readwrite)?|gdiplus|mscoree|vcomp\d+|openal32|vulkan-1|opengl32|comctl32|riched20|msxml\d)\.dll$/i
+const KNOWN_DLL = /^(d3d(8|9|10|11|compiler_\d{1,3}|x9_\d{1,3}|x10_\d{1,3}|x11_\d{1,3})|dinput8?|dsound|ddraw|xinput\d_\d|xaudio2_\d|x3daudio\d_\d|msvc[rp]\d{1,3}|vcruntime\d{1,3}|ucrtbase|mfc\d{1,3}u?|atl\d{1,3}|quartz|wmvcore|mf(plat|readwrite)?|gdiplus|mscoree|vcomp\d{1,3}|openal32|vulkan-1|opengl32|comctl32|riched20|msxml\d)\.dll$/i
 export const publicDll = name => (KNOWN_DLL.test(name) ? name.toLowerCase() : 'other')
+
+// 異常終了の種類は、Wine が出す固定の語と 8 桁の番号だけを公開用に載せる。作品が書いた文は載せない。
+const KNOWN_FAULTS = new Set(['page fault', 'division by zero', 'overflow', 'array bounds', 'illegal instruction', 'stack overflow', 'privileged instruction', 'breakpoint'])
+const publicStatus = code => (/^(0x)?[0-9a-f]{8}$/i.test(code) ? code.toLowerCase() : 'other')
+const publicFault = (words, code) => (words === undefined ? publicStatus(code) : KNOWN_FAULTS.has(words.toLowerCase()) ? words.toLowerCase().replaceAll(' ', '-') : 'other')
 
 export class Issues {
   constructor() {
@@ -43,13 +48,13 @@ export class Issues {
       // 同じ DLL の「続けられるかもしれない」という警告は、起動失敗の説明に置き換える
       this.list = this.list.filter(issue => !issues.includes(issue))
       const reason = dlls.length ? `必要な DLL（${dlls.join('、')}）が見つかりません。` : `必要な DLL を読み込めません（状態 ${status}）。`
-      return this.add('error', 'start-failed', `${fileName(program)} を起動できません。${reason}`, { status, dll: dlls.map(publicDll).join('+') || 'none' })
+      return this.add('error', 'start-failed', `${fileName(program)} を起動できません。${reason}`, { status: publicStatus(status), dll: dlls.map(publicDll).join('+') || 'none' })
     }
     if ((match = UNIMPLEMENTED.exec(line))) {
       return this.add('error', 'unimplemented', `Wine が対応していない機能（${match[1]}）を呼び出して、プログラムが停止しました。`)
     }
     if ((match = UNHANDLED.exec(line))) {
-      return this.add('error', 'unhandled', `プログラムが異常終了しました（${match[1] ?? '例外 ' + match[2]}）。画面に出ているのは、エラーの表示かもしれません。`, { type: (match[1] ?? (/^(0x)?[0-9a-f]+$/i.test(match[2]) ? match[2] : 'other')).replaceAll(' ', '-') })
+      return this.add('error', 'unhandled', `プログラムが異常終了しました（${match[1] ?? '例外 ' + match[2]}）。画面に出ているのは、エラーの表示かもしれません。`, { type: publicFault(match[1], match[2]) })
     }
     if (CANNOT_OPEN.test(line)) return this.add('error', 'cannot-open', 'EXE を開けませんでした。')
     return null

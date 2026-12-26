@@ -11,6 +11,7 @@ const RESULTS = {
   'helper-starting': '日本語を送る準備ができていません。作品の画面が出てから、もう一度送信してください。' + KEEP,
   'no-window': '送り先のウィンドウがありません。作品の入力欄を選んでから、もう一度送信してください。' + KEEP,
   'no-answer': '送信できたか確かめられませんでした。作品の画面に入力されていなければ、もう一度送信してください。' + KEEP,
+  'already-sent': '前回の送信で、すでに届いていました。二重に入れないよう、今回は送っていません。もう一度入れるには、もう一度送信してください。' + KEEP,
   failed: '作品が文字を受け取りませんでした。' + KEEP,
 }
 
@@ -37,6 +38,14 @@ export function setupComposer(sender, { log, onToggle }) {
     // Safari は、変換を確定する Enter を確定後のキーとして届ける。keyCode 229 で見分ける
     if (event.key === 'Enter' && (event.isComposing || event.keyCode === 229)) event.preventDefault()
   })
+
+  // 時間切れの後で、番号の一致する応答が届いた。送り直して二重に入ることを防ぐ
+  sender.onLate = text => {
+    log.event('text-sent-late', {}, { stage: 'input' })
+    if (field.value !== text || composing) return
+    field.value = ''
+    say('ok', '前回の文字は、遅れて届きました。作品の画面で確かめてください。')
+  }
 
   form.onsubmit = async event => {
     event.preventDefault()

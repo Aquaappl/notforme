@@ -77,11 +77,55 @@ test('文字入力: 送信に失敗したら、入力を残して理由を示す
   assert.equal((await notepad(page)).text, before)
 })
 
+test('文字入力: 遅れた合図と応答が重なっても、1 回だけ入り、別の送信の成功にしない', async () => {
+  const start = (await notepad(page)).text
+  const size = () => page.eval(() => document.querySelector('#screen iframe').contentWindow.FS.stat('/novel-input/text.bin').size)
+  // 補助プログラムは実際に文字を入れるが、その応答だけが届かない状態を作る
+  await page.eval(() => {
+    window.realLog = window.novelHost.log
+    window.late = []
+    window.novelHost.log = (line, isError) => (/novel-input:/.test(line) ? window.late.push(line) : window.realLog(line, isError))
+  })
+  assert.match(await compose(page, '遅延一', 40000), /確かめられませんでした/)
+  await untilNotepad(page, state => state.text === start + '遅延一', '1 回目の反映')
+  assert.equal(await page.eval(() => document.querySelector('#composerText').value), '遅延一')
+  assert.equal(await size(), 0, '応答がないときも空にする')
+
+  // 気付かずに送り直しても、二重には入らない
+  await page.eval(() => { window.novelHost.log = window.realLog })
+  assert.match(await compose(page, '遅延一'), /すでに届いていました/)
+  assert.equal(await page.eval(() => document.querySelector('#composerText').value), '遅延一')
+  assert.equal(await size(), 0)
+
+  // 同じ長さの別の文字列を送る間に、前回の応答と、余分な合図が届く
+  await page.eval(() => {
+    const module = document.querySelector('#screen iframe').contentWindow.Module
+    const real = module._boxedwineEmscriptenKey
+    module._boxedwineEmscriptenKey = (scan, key, down) => {
+      real(scan, key, down)
+      if (scan !== 71 || down) return
+      module._boxedwineEmscriptenKey = real
+      for (let i = 0; i < 3; i++) {
+        real(71, 0, 1)
+        real(71, 0, 0)
+      }
+      for (const line of window.late) window.realLog(line, false)
+      window.after = document.querySelector('#composerText').value
+      window.shown = document.querySelector('#composerResult').textContent
+    }
+  })
+  assert.match(await compose(page, '別送二'), /送信しました/)
+  assert.deepEqual(await page.eval(() => [window.late.length, window.after, window.shown]), [1, '別送二', '送信しています…'], '前回の応答では、入力を消さない')
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  assert.equal((await notepad(page)).text, start + '遅延一別送二', '合図が重なっても、1 回だけ入る')
+  assert.equal(await size(), 0)
+})
+
 test('入力した文字は、ログにも設定にも通信にも残らない', async () => {
   await click('#closeComposer')
   assert.equal(await page.eval(() => document.activeElement.tagName), 'IFRAME', '閉じたら、作品へフォーカスを戻す')
   const stored = await page.eval(() => JSON.stringify({ ...localStorage }))
-  for (const place of [await publicLog(page), await localLog(page), stored, JSON.stringify(page.requests)]) assert.doesNotMatch(place, /山田|日本"|消えない|XYZ/)
+  for (const place of [await publicLog(page), await localLog(page), stored, JSON.stringify(page.requests)]) assert.doesNotMatch(place, /山田|日本"|消えない|遅延一|別送二|XYZ/)
   assert.equal(await page.eval(() => document.querySelector('#screen iframe').contentWindow.FS.stat('/novel-input/text.bin').size), 0)
 })
 
