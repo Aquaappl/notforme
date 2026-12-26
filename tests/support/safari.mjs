@@ -62,7 +62,7 @@ export async function openSafari(url) {
       const script = `const done = arguments[arguments.length - 1]; const args = [...arguments].slice(0, -1);
         (async () => (${fn})(...args))().then(value => done({ value }), error => done({ error: String(error?.stack || error) }))`
       const result = await request('POST', session + '/execute/async', { script, args })
-      if (result?.error) throw new Error(result.error)
+      if (result?.error) throw new Error('ページ内の例外: ' + result.error)
       return result?.value
     },
     async waitFor(fn, { timeout = 30000, interval = 250, args = [], what = '' } = {}) {

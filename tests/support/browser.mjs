@@ -22,11 +22,14 @@ class Page {
       if (value) return value
       if (Date.now() > end) {
         await this.screenshot('timeout').catch(() => {})
-        throw new Error(`待ち時間切れ: ${what}\n${JSON.stringify(await this.eval(() => ({
+        const state = await this.eval(() => ({
+          url: location.href,
+          ready: document.readyState,
           message: document.querySelector('#message')?.textContent,
           status: document.querySelector('#status')?.textContent,
           progress: document.querySelector('#progress')?.innerText,
-        })))}`)
+        }))
+        throw new Error([`待ち時間切れ: ${what}`, JSON.stringify(state), ...this.errors, ...(this.console ?? [])].join('\n'))
       }
       await sleep(interval)
     }
@@ -100,6 +103,7 @@ class WebKitPage extends Page {
     super()
     this.driver = driver
     this.name = name
+    this.console = []
     this.requests = []
     this.dialogs = []
     this.errors = []
@@ -141,7 +145,14 @@ async function launchWebKit({ ephemeral = false, mobile = false } = {}) {
   let next = 0
   createInterface({ input: child.stdout }).on('line', line => {
     let message
-    try { message = JSON.parse(line) } catch { return }
+    try {
+      message = JSON.parse(line)
+    } catch {
+      // ページの console 出力。時間切れのときの手掛かりとして、最後の分だけ残す
+      const lines = pages.get('main')?.console
+      if (lines?.push(line.slice(0, 300)) > 30) lines.shift()
+      return
+    }
     if (message.event) {
       const page = pages.get(message.view) ?? pages.get('main')
       if (message.event === 'request') page?.requests.push({ url: message.url, method: message.method })

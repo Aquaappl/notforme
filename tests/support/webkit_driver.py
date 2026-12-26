@@ -38,7 +38,7 @@ class Driver:
             self.session = WebKit.NetworkSession.new(profile + '/data', profile + '/cache')
         else:
             self.session = WebKit.NetworkSession.new_ephemeral()
-        self.settings = WebKit.Settings()
+        self.settings = WebKit.Settings(enable_write_console_messages_to_stdout=True)
         features = WebKit.Settings.get_all_features()
         for i in range(features.get_length()):
             feature = features.get(i)
