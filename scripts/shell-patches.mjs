@@ -26,11 +26,11 @@ export const SHELL_PATCHES = [
   // 起動する EXE・引数・作業フォルダは URL に載せず、親ページから直接受け取る。
   {
     find: 'Config.Program = getExecutable();',
-    replace: `Config.Program = novelHost ? 'D:\\\\' + novelHost.launch.program.replaceAll('/', '\\\\') : getExecutable();`,
+    replace: 'Config.Program = novelHost ? novelHost.launch.command[0] : getExecutable();',
   },
   {
     find: 'Config.ProgramArgs = getProgramArgs();',
-    replace: 'Config.ProgramArgs = novelHost ? novelHost.launch.args : getProgramArgs();',
+    replace: 'Config.ProgramArgs = novelHost ? novelHost.launch.command.slice(1) : getProgramArgs();',
   },
   {
     find: 'Config.WorkingDir = getWorkingDir();',
@@ -41,6 +41,11 @@ export const SHELL_PATCHES = [
   after('        function buildAppFileSystem(callback) {\n', `            if (novelHost) {
                 return novelRuntime.then(runtime => runtime.mountFiles(FS, Config)).then(callback).catch(failArchiveSetup);
             }
+`),
+
+  // 文字入力の補助プログラムを、作品のフォルダ（D:）とは別の場所に置く。
+  after('	            params.push("d");\n', `
+            if (novelHost?.launch.inputHelper) params.push("-mount", "/novel-input", "/opt/novel04");
 `),
 
   // Wine の実行環境は、可能なら端末内のファイルから範囲読み込みする。

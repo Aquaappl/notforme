@@ -35,7 +35,7 @@ function fromLegacy(old) {
   return { last: old.last, items }
 }
 
-export const defaults = () => ({ dir: '@auto', args: '', japanese: true, mode: defaultMode() })
+export const defaults = () => ({ dir: '@auto', args: '', japanese: true, textInput: true, mode: defaultMode() })
 
 /** サイトのデータ保存を禁止しているブラウザでは、localStorage を参照しただけで例外になる。 */
 function browserStorage() {

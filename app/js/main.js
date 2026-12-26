@@ -7,18 +7,26 @@ import { dirName } from './files/paths.js'
 import { crossCheck, testKnownBytes } from './drive/selftest.js'
 import { ENGINE_REQUIREMENT, engineSupported, isWebKit } from './launch/engine-support.js'
 import { Launcher } from './launch/launcher.js'
-import { LogBook } from './launch/log-book.js'
+import { errorName, LogBook } from './launch/log-book.js'
 import { defaults, parseArgs, Profile } from './launch/profiles.js'
-import { buildTouchPad } from './launch/touch-pad.js'
+import { setupComposer } from './input/composer.js'
+import { GuestInput } from './input/guest-input.js'
+import { buildKeyPanel } from './input/key-panel.js'
+import { TextSender } from './input/text-sender.js'
+import { TrackPad } from './input/track-pad.js'
 import { MEMORY_FALLBACK_LIMIT } from './launch/limits.js'
 import { opfsAvailable } from './storage/scope.js'
 import { prepareRuntimeImage } from './storage/runtime-image.js'
+import { followViewport } from './ui/viewport.js'
+import { setupLogPanel } from './ui/log-panel.js'
 import { removeRuntimeCache, sweepSessions, tryLock } from './storage/session-store.js'
 
 const $ = id => document.getElementById(id)
 const AUTO = '@auto'
 
 const log = new LogBook()
+addEventListener('error', event => log.exception(event.error, { filename: event.filename, line: event.lineno, message: event.message }))
+addEventListener('unhandledrejection', event => log.exception(event.reason))
 const manifest = fetch('build.json').then(response => {
   if (!response.ok) throw new Error('HTTP ' + response.status)
   return response.json()
@@ -27,25 +35,42 @@ const manifest = fetch('build.json').then(response => {
 /** 現在の選択。次の選択を始めるか、一時データを消すと破棄する。 */
 let selection = null // {files, info, store, profile, trial}
 let task = null // 実行中の準備処理の AbortController
+let again = null // 失敗または中止した操作を、同じ内容でやり直す
 
 // ---- 表示 ----
 
-function showMessage(kind, text) {
+const KINDS = { error: 'エラー', warn: '注意', ok: '完了' }
+
+/** 種類は色だけでなく、言葉でも示す。 */
+function showMessage(kind, text, { retry = null } = {}) {
   $('message').dataset.kind = kind
-  $('message').textContent = text
+  $('messageKind').textContent = KINDS[kind] ?? ''
+  $('messageText').textContent = text
+  again = retry
+  $('retry').hidden = !retry
+  $('messageLog').hidden = kind !== 'error' && !retry
+  $('messageActions').hidden = $('messageLog').hidden
   $('message').hidden = !text
 }
+$('retry').onclick = () => again?.()
 
-function showError(error, stage) {
+function showError(error, stage, retry = null) {
   const failure = toNovelError(error, stage)
-  log.event('failed', { stage: failure.stage, code: failure.code }, failure.message)
-  if (isAbort(failure)) return showMessage('warn', '中止しました。')
-  showMessage('error', `${STAGES[failure.stage]}で失敗しました。\n${failure.message}${failure.hint ? '\n' + failure.hint : ''}`)
+  const stopped = isAbort(failure)
+  log.failure(failure, stopped ? 'info' : 'error')
+  if (stopped) showMessage('warn', '中止しました。', { retry })
+  else showMessage('error', `${STAGES[failure.stage]}で失敗しました。\n${failure.message}${failure.hint ? '\n' + failure.hint : ''}`, { retry })
+  $('message').scrollIntoView({ block: 'nearest' })
 }
 
 function showProgress({ stage, done, total, bytes, totalBytes }) {
   $('progress').hidden = false
-  $('progressStage').textContent = STAGES[stage] ?? ''
+  const name = STAGES[stage] ?? ''
+  if ($('progressStage').dataset.stage !== stage) {
+    $('progressStage').dataset.stage = stage
+    $('progressStage').textContent = name + '…'
+    $('progress').scrollIntoView({ block: 'nearest' })
+  }
   const bar = $('progressBar')
   if (totalBytes || total) bar.value = totalBytes ? bytes / totalBytes : done / total
   else bar.removeAttribute('value')
@@ -58,10 +83,11 @@ function showProgress({ stage, done, total, bytes, totalBytes }) {
 function setBusy(busy) {
   for (const id of ['pickZip', 'pickFolder', 'trial', 'play', 'clearTemp', 'clearRuntime', 'runChecks']) $(id).disabled = busy
   if (!busy) $('play').disabled = !$('exe').value
+  $('home').dataset.view = busy ? 'busy' : selection ? 'ready' : 'empty'
 }
 
 /** 準備処理を 1 つずつ実行する。中止ボタンと、段階つきの失敗表示をまとめて扱う。 */
-async function runTask(stage, action) {
+async function runTask(stage, action, { retry = null } = {}) {
   if (task) return
   task = new AbortController()
   setBusy(true)
@@ -69,11 +95,14 @@ async function runTask(stage, action) {
   try {
     return await action(task.signal)
   } catch (error) {
-    showError(error, stage)
+    showError(error, stage, retry)
   } finally {
     task = null
+    const focused = $('progress').contains(document.activeElement)
     $('progress').hidden = true
+    delete $('progressStage').dataset.stage
     setBusy(false)
+    if (focused) (again ? $('retry') : $('choices').hidden ? $('pickFolder') : $('play')).focus() // 消えた「中止」の次の操作へ
   }
 }
 
@@ -91,8 +120,7 @@ const PICK_STAGES = { zip: 'directory', folder: 'select' }
 function openWith(kind, read) {
   return runTask(PICK_STAGES[kind], async signal => {
     await clearSelection()
-    log.reset()
-    log.event('open', { kind })
+    log.event('open', { kind }, { stage: PICK_STAGES[kind] })
     showProgress({ stage: PICK_STAGES[kind] })
     const opened = await read(signal)
     try {
@@ -104,7 +132,7 @@ function openWith(kind, read) {
       await opened.store?.dispose()
       throw toNovelError(error, 'inspect')
     }
-  })
+  }, { retry: () => openWith(kind, read) })
 }
 
 async function applySelection({ files, store = null, info: archive = null, flat = false }, { kind, trial = false }) {
@@ -116,7 +144,7 @@ async function applySelection({ files, store = null, info: archive = null, flat 
     kind, files: info.count, bytes: info.bytes, largest: info.largest.blob.size,
     exes: info.exes.length, x86: info.exes.filter(exe => exe.runnable).length,
     ...(archive && { deflated: archive.deflatedBytes, names: archive.encoding, written: archive.writeMethod ?? 'none' }),
-  })
+  }, { stage: 'inspect' })
   renderSelection(info, archive)
   const notes = []
   if (flat) notes.push('フォルダの階層を取得できませんでした。サブフォルダのある作品は、iOS 18.4 以降に更新するか ZIP64 で選択してください。')
@@ -134,7 +162,7 @@ async function applySelection({ files, store = null, info: archive = null, flat 
 async function checkReading(info) {
   const known = testKnownBytes()
   const result = known.ok ? await crossCheck(info.largest.blob) : known
-  log.event('precheck', { ok: result.ok, checked: result.offsets?.length ?? 0 }, result.reason)
+  log.event('precheck', { ok: result.ok, checked: result.offsets?.length ?? 0 }, { detail: result.reason, stage: 'selftest', level: result.ok ? 'info' : 'warn' })
   if (result.ok) return ''
   return info.bytes <= MEMORY_FALLBACK_LIMIT
     ? `範囲読み込みを使えないため、全体をメモリに読み込んで起動します（${result.reason}）。`
@@ -179,11 +207,12 @@ function renderSelection(info, archive) {
 function renderExe() {
   const path = $('exe').value
   const found = selection?.info.exes.find(exe => exe.path === path)
-  const { dir, args, japanese, mode } = selection?.profile?.get(path) ?? defaults()
+  const { dir, args, japanese, textInput, mode } = selection?.profile?.get(path) ?? defaults()
   $('workDir').value = dir
   if ($('workDir').selectedIndex < 0) $('workDir').value = AUTO
   $('args').value = args
   $('japanese').checked = japanese
+  $('textInput').checked = textInput
   $('mode').value = mode
   if ($('mode').selectedIndex < 0) $('mode').value = defaults().mode
   $('exeNote').textContent = found ? [found.role + '（名前からの推定）', found.note].filter(Boolean).join('。') : ''
@@ -246,8 +275,7 @@ $('cancel').onclick = () => {
 
 $('trial').onclick = () => runTask('runtime', async signal => {
   await clearSelection()
-  log.reset()
-  log.event('open', { kind: 'trial' })
+  log.event('open', { kind: 'trial' }, { stage: 'runtime' })
   showProgress({ stage: 'runtime' })
   const { trial } = await manifest
   const files = await Promise.all(trial.map(async name => {
@@ -261,19 +289,85 @@ $('trial').onclick = () => runTask('runtime', async signal => {
   $('args').value = '/wait\nnotepad.exe'
   showMessage('ok', '動作テストです。起動すると、Wine の start.exe がメモ帳を開きます。メモ帳の画面が出れば成功です。')
   $('choices').scrollIntoView({ block: 'start' })
-})
+}, { retry: () => $('trial').click() })
 
 // ---- 起動 ----
 
-const launcher = new Launcher($('screen'), {
+const guest = new GuestInput(() => $('frame').querySelector('iframe'))
+const sender = new TextSender(guest)
+const launcher = new Launcher($('frame'), {
   log,
+  input: guest,
+  sender,
   onStatus({ kind, text, issues }) {
     if ($('status').textContent !== text) $('status').textContent = text
-    $('status').dataset.kind = kind
+    showStatus(kind)
     renderIssues(issues)
+    trackPad.draw() // 作品が画面の大きさを変えることがある
   },
 })
-buildTouchPad($('pad'), () => launcher.window)
+
+const STATUS_MARKS = { ok: '✓', warn: '⚠', error: '✕' }
+const QUIET_AFTER = 8000
+let quietTimer
+/** 描画を検出できたら、少し後に状態の表示を畳み、作品の画面を広く使う。警告とエラーは残す。 */
+function showStatus(kind) {
+  if ($('status').dataset.kind === kind) return
+  $('status').dataset.kind = kind
+  $('status').dataset.mark = STATUS_MARKS[kind] ?? ''
+  clearTimeout(quietTimer)
+  delete $('status').dataset.quiet
+  if (kind === 'ok') quietTimer = setTimeout(() => { $('status').dataset.quiet = '' }, QUIET_AFTER)
+}
+
+// ---- 実行中の操作 ----
+
+const trackPad = new TrackPad($('trackPad'), $('cursor'), guest)
+const releaseKeys = buildKeyPanel($('pad'), guest)
+
+/** 押しっぱなしを防ぐ。フォーカスの喪失、回転、画面の切り替え、終了のたびに呼ぶ。 */
+function releaseAll() {
+  releaseKeys()
+  trackPad.gesture.abort()
+  guest.releaseAll()
+}
+addEventListener('blur', releaseAll)
+addEventListener('pagehide', releaseAll)
+document.addEventListener('visibilitychange', releaseAll)
+matchMedia('(orientation: portrait)').addEventListener('change', releaseAll)
+followViewport($('stage'), () => trackPad.draw())
+
+const composer = setupComposer(sender, {
+  log,
+  onToggle(open) {
+    releaseAll()
+    $('stage').toggleAttribute('data-composing', open)
+    if (!open && !$('stage').hidden) guest.focus()
+  },
+})
+$('openComposer').onclick = () => composer.toggle(!composer.open)
+for (const [id, code] of [['composerBackspace', 'Backspace'], ['composerEnter', 'Enter']]) {
+  $(id).onclick = () => {
+    guest.key(code, true)
+    setTimeout(() => guest.key(code, false), 80)
+  }
+}
+
+function setTrackPad(on) {
+  releaseAll()
+  trackPad.enabled = on
+  $('toggleTrackPad').setAttribute('aria-pressed', String(on))
+}
+$('toggleTrackPad').onclick = () => {
+  setTrackPad(!trackPad.enabled)
+  guest.focus()
+}
+$('togglePad').onclick = () => {
+  releaseAll()
+  $('pad').hidden = !$('pad').hidden
+  $('togglePad').setAttribute('aria-expanded', String(!$('pad').hidden))
+  guest.focus()
+}
 
 /** 異常は、描画の状態とは別の欄に残す。1 秒ごとに呼ばれるため、変わったときだけ書き換える。 */
 function renderIssues(issues) {
@@ -288,9 +382,12 @@ function renderIssues(issues) {
     return item
   }))
 }
-$('closeIssues').onclick = () => launcher.acknowledge()
+$('closeIssues').onclick = () => {
+  launcher.acknowledge()
+  guest.focus()
+}
 
-$('play').onclick = () => runTask('launch', async signal => {
+const play = () => runTask('launch', async signal => {
   const program = $('exe').value
   if (!program || !selection) return
   if (!engineSupported()) {
@@ -298,7 +395,7 @@ $('play').onclick = () => runTask('launch', async signal => {
       hint: ENGINE_REQUIREMENT + 'ロックダウンモードを使っている場合は、このサイトだけ除外してください。',
     })
   }
-  const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, mode: $('mode').value }
+  const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, textInput: $('textInput').checked, mode: $('mode').value }
   const { profile } = selection
   const warnings = []
   if ($('remember').checked && profile?.save(program, settings) === false) warnings.push('起動設定を記憶できませんでした。今回は記憶せずに起動します。')
@@ -310,7 +407,19 @@ $('play').onclick = () => runTask('launch', async signal => {
     signal,
     onProgress: ({ done, total }) => showProgress({ stage: 'runtime', bytes: done, totalBytes: total }),
   })
-  log.event('wine-image', { source: reason }, detail)
+  log.event('wine-image', { source: reason }, { detail, stage: 'runtime' })
+  let inputHelper = null
+  if (settings.textInput) {
+    try {
+      const response = await fetch('runtime/novel-input.exe', { signal })
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      inputHelper = await response.arrayBuffer()
+    } catch (error) {
+      if (isAbort(error)) throw error
+      log.event('input-helper', { result: 'unavailable', cause: errorName(error) }, { detail: error.message, stage: 'input', level: 'warn' })
+      warnings.push('日本語の文字入力を準備できませんでした。半角の英数字だけを送信できます。')
+    }
+  }
   signal.throwIfAborted()
 
   await launcher.start({
@@ -322,18 +431,30 @@ $('play').onclick = () => runTask('launch', async signal => {
     mode: settings.mode,
     image,
     wineImage: file,
+    inputHelper,
   }, warnings)
-  log.event('launch', { mode: settings.mode, japanese: settings.japanese, args: parseArgs(settings.args).length })
+  log.event('launch', { mode: settings.mode, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
   $('home').hidden = true
   $('stage').hidden = false
   scrollTo(0, 0)
-})
+  guest.focus()
+}, { retry: play })
+$('play').onclick = play
 
 $('quit').onclick = () => {
-  if (!confirm('実行を終了しますか？ ゲーム内の変更とセーブは消えます。')) return
+  releaseAll() // 確認の表示中は、指を離したことが伝わらない
+  if (!confirm('実行を終了しますか？ ゲーム内の変更とセーブは消えます。')) return guest.focus()
+  const failed = $('status').dataset.kind === 'error'
+  if (document.fullscreenElement) document.exitFullscreen()
+  setTrackPad(false)
   launcher.stop()
   $('stage').hidden = true
+  composer.clear()
   $('home').hidden = false
+  showMessage(failed ? 'error' : 'ok', failed ? '作品はエラーのまま終了しました。ログで原因を確かめられます。' : '終了しました。実行中のログは「ログを開く」から見られます。', { retry: failed ? play : null })
+  $('messageActions').hidden = $('messageLog').hidden = false
+  $('messageLog').focus({ preventScroll: true })
+  $('message').scrollIntoView({ block: 'center' })
 }
 
 if (document.documentElement.requestFullscreen) {
@@ -345,32 +466,24 @@ if (document.documentElement.requestFullscreen) {
 
 function environment() {
   return [
+    $('build').textContent && `版: ${$('build').textContent}`,
     `UA: ${navigator.userAgent}`,
     `画面: ${innerWidth}×${innerHeight} 倍率 ${devicePixelRatio} タッチ ${navigator.maxTouchPoints}`,
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 }
 
-function renderLog() {
-  const kind = document.querySelector('[name=logKind]:checked').value
-  $('logText').value = kind === 'local' ? log.localText() : log.publicText(environment())
-  $('logText').scrollTop = $('logText').scrollHeight
-}
-
-$('openLog').onclick = () => {
-  renderLog()
-  $('logDialog').showModal()
-}
-$('closeLog').onclick = () => $('logDialog').close()
-for (const radio of document.querySelectorAll('[name=logKind]')) radio.onchange = renderLog
-$('copyLog').onclick = async () => {
-  try {
-    await navigator.clipboard.writeText($('logText').value)
-  } catch {
-    $('logText').select()
-    document.execCommand('copy')
+const openLog = setupLogPanel(log, {
+  environment,
+  onClose() {
+    // ふだんは開いたボタンへ戻るが、実行中は作品をすぐ操作できるようにする
+    if (!$('stage').hidden) guest.focus()
+  },
+})
+for (const id of ['homeLog', 'messageLog', 'openLog']) {
+  $(id).onclick = () => {
+    releaseAll()
+    openLog()
   }
-  $('copyLog').textContent = 'コピーしました'
-  setTimeout(() => { $('copyLog').textContent = 'コピー' }, 1500)
 }
 
 // ---- 診断と一時データ ----

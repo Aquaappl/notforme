@@ -64,15 +64,14 @@ export async function quit(page) {
 }
 
 export const publicLog = page => page.eval(() => {
-  document.querySelector('[name=logKind][value=public]').click()
   document.querySelector('#openLog').click()
   const text = document.querySelector('#logText').value
   document.querySelector('#closeLog').click()
   return text
 })
 export const localLog = page => page.eval(() => {
-  document.querySelector('[name=logKind][value=local]').click()
   document.querySelector('#openLog').click()
+  document.querySelector('[name=logKind][value=local]').click()
   const text = document.querySelector('#logText').value
   document.querySelector('#closeLog').click()
   return text

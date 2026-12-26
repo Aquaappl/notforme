@@ -137,7 +137,7 @@ test('展開後 320 MiB 以上の Deflate ZIP を開き、内容を照合する'
   })
   await new Promise(resolve => setTimeout(resolve, 500))
   await idle()
-  const ui = await page.eval(() => ({ kind: document.querySelector('#message').dataset.kind, message: document.querySelector('#message').textContent, size: document.querySelector('#reportSize').textContent }))
+  const ui = await page.eval(() => ({ kind: document.querySelector('#message').dataset.kind, message: document.querySelector('#messageText').textContent, size: document.querySelector('#reportSize').textContent }))
   assert.equal(ui.kind, 'ok', ui.message)
   t.diagnostic(ui.size)
   const ranges = [0, MiB - 100, 200 * MiB, BIG - 5000].map(offset => [offset, 5000])

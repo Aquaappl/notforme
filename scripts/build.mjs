@@ -73,6 +73,17 @@ for (const name of engine.names.filter(name => name.startsWith(`${top}/licenses/
 }
 write('licenses/boxedwine/README.txt', await engine.read(`${top}/README.txt`))
 
+// --- 文字入力の補助プログラム（32 ビット x86 の Windows 用）
+const compiler = process.env.MINGW_CC || 'i686-w64-mingw32-gcc'
+try {
+  mkdirSync(join(DIST, 'runtime'), { recursive: true })
+  execFileSync(compiler, ['-Os', '-s', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-nostdlib', '-ffreestanding', '-fno-asynchronous-unwind-tables', '-mconsole',
+    '-Wl,-e,_entry@0', '-Wl,--no-insert-timestamp', '-o', join(DIST, 'runtime/novel-input.exe'), join(ROOT, 'native/novel-input.c'), '-lkernel32', '-luser32'], { stdio: 'inherit' })
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error
+  throw new Error(`${compiler} がありません。Ubuntu では gcc-mingw-w64-i686-win32、macOS では Homebrew の mingw-w64 を入れてください。`)
+}
+
 // --- Wine の実行環境と、動作テスト用の EXE
 const image = await engine.read(`${top}/www/data/${WINE_IMAGE}`)
 write('data/' + WINE_IMAGE, image)
@@ -101,7 +112,7 @@ write('licenses/THIRD_PARTY.txt', [
   '',
   ...Object.values(DEPS).flatMap(({ file, url, sha256, license, source }) => [file, `  ライセンス: ${license}`, `  ソース: ${source}`, `  取得元: ${url}`, `  SHA-256: ${sha256}`, '']),
   'Boxedwine の boxedwine-shell.js と boxedwine.html には、起動設定の受け渡し、仮想ドライブ、',
-  'ログ、表示に関する変更を加えています。変更内容は、このサイトのリポジトリの',
+  '文字入力、ログ、表示に関する変更を加えています。変更内容は、このサイトのリポジトリの',
   'scripts/shell-patches.mjs にあります: https://github.com/Aquaappl/notforme',
   'boxedwine.js と boxedwine.wasm は変更していません。',
   '',
