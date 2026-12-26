@@ -22,6 +22,8 @@ iPhone の Safari を主な対象とする、端末内だけで動くノベル�
 
 必要な環境は iOS / Safari 18.4 以降です。Boxedwine 26R2 が使う WebAssembly の機能と、iPhone でのフォルダ選択が、どちらもこの版から使えます。
 
+iPhone と Safari では、実行方式の既定が「互換（JIT なし）」になります。「高速（JIT）」では、iOS の Safari で青い背景のまま進まないことを確認しています。
+
 ### 対象外
 
 64 ビットの EXE、16 ビットの EXE、.NET の作品、暗号化 ZIP、Deflate 以外の圧縮形式、DRM や外部認証が必要な作品。
