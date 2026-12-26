@@ -162,6 +162,6 @@ test('共有: 取りやめ・拒否を区別し、選んだときだけ 1 ファ
 })
 
 test('記録と保存の間、配信元以外へ通信しない', () => {
-  const outside = page.requests.filter(({ url, method }) => !url.startsWith(player.server.url) && !/^(blob|data):/.test(url) || method !== 'GET')
+  const outside = page.requests.filter(({ url, method }) => !/^(blob|data):/.test(url) && (!url.startsWith(player.server.url) || method !== 'GET'))
   assert.deepEqual(outside, [])
 })

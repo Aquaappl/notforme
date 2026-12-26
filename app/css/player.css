@@ -139,6 +139,7 @@ footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--line) }
 /* 文字入力中は、キーボードに場所を取られるので、ほかの操作を畳んで作品の画面を残す */
 #stage[data-composing] :is(#controls, #pad) { display: none }
 #stage[data-composing] #issueList { max-height: 3em }
+#stage[data-composing] #status[data-kind=ok] { display: none }
 
 /* 横向きの iPhone では高さが最も貴重なので、4:3 の作品の左右に空く余白へ操作を分ける */
 @media (orientation: landscape) and (max-height: 550px) {

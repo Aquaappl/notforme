@@ -39,7 +39,7 @@ let again = null // 失敗または中止した操作を、同じ内容でやり
 
 // ---- 表示 ----
 
-const KINDS = { error: 'エラー', warn: '注意', ok: '完了' }
+const KINDS = { error: 'エラー', warn: '注意', ok: 'お知らせ' }
 
 /** 種類は色だけでなく、言葉でも示す。 */
 function showMessage(kind, text, { retry = null } = {}) {
