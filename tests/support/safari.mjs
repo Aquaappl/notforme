@@ -19,14 +19,23 @@ function bootSimulator() {
     .sort(([a], [b]) => version(b)[0] - version(a)[0] || version(b)[1] - version(a)[1])[0]
   const device = list.find(item => item.name.startsWith('iPhone'))
   if (device.state !== 'Booted') execFileSync('xcrun', ['simctl', 'boot', device.udid])
-  execFileSync('xcrun', ['simctl', 'bootstatus', device.udid, '-b'], { stdio: 'inherit' })
+  execFileSync('xcrun', ['simctl', 'bootstatus', device.udid, '-b'], { stdio: 'ignore' })
   return { udid: device.udid, name: device.name, version: version(runtime).join('.') }
 }
 
 export async function openSafari(url) {
   mkdirSync(RESULTS, { recursive: true })
   const simulator = PLATFORM === 'ios-simulator' ? bootSimulator() : null
-  const driver = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit' })
+  const driver = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'ignore' })
+  try {
+    return await connect(driver, simulator, url)
+  } catch (error) {
+    driver.kill() // 残すと、テストが失敗した後も終了できない
+    throw error
+  }
+}
+
+async function connect(driver, simulator, url) {
   const request = async (method, path, body, timeout = 300000) => {
     const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
       method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout),
@@ -40,8 +49,8 @@ export async function openSafari(url) {
       await request('GET', '/status')
       break
     } catch (error) {
-      if (attempt > 50) throw error
-      await sleep(200)
+      if (attempt > 180) throw error // シミュレータの起動直後は、応答するまで時間がかかる
+      await sleep(1000)
     }
   }
   const { sessionId, capabilities } = await request('POST', '/session', {
