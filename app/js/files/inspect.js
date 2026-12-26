@@ -1,0 +1,31 @@
+import { NovelError } from '../core/errors.js'
+import { assertFileCount, checkCollisions } from './paths.js'
+import { guessFormats, guessRole, ROLES } from './classify.js'
+import { inspectExe } from './pe.js'
+
+/**
+ * @typedef {{path: string, blob: Blob | import('../core/file-range.js').FileRange, mtime?: number}} GameFile
+ * @param {GameFile[]} files
+ */
+export async function inspectFiles(files) {
+  assertFileCount(files.length)
+  if (!files.length) throw new NovelError('inspect', 'empty', 'ファイルがありません。')
+  const paths = files.map(file => file.path)
+  const { dirs, caseConflicts } = checkCollisions(paths)
+  const exes = []
+  for (const { path, blob } of files) {
+    if (!/\.exe$/i.test(path)) continue
+    exes.push({ path, size: blob.size, role: guessRole(path), ...await inspectExe(blob) })
+  }
+  exes.sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.path < b.path ? -1 : 1))
+  if (!exes.length) throw new NovelError('inspect', 'no-exe', 'EXE が見つかりません。')
+  return {
+    count: files.length,
+    bytes: files.reduce((sum, file) => sum + file.blob.size, 0),
+    largest: files.reduce((a, b) => (b.blob.size > a.blob.size ? b : a)),
+    formats: guessFormats(paths),
+    dirs: ['', ...dirs],
+    caseConflicts,
+    exes,
+  }
+}

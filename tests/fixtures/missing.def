@@ -1,0 +1,3 @@
+LIBRARY novel04missing.dll
+EXPORTS
+novel04_missing@0

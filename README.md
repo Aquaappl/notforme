@@ -1,0 +1,104 @@
+# NOVEL 04
+
+iPhone の Safari を主な対象とする、端末内だけで動くノベルゲームプレイヤーです。32 ビット x86 の Windows 作品を、[Boxedwine](https://github.com/danoon2/Boxedwine)（WebAssembly）上の Wine で起動します。
+
+ゲーム、ファイル名、引数、ログ、セーブは外部へ送信しません。
+
+> **試作版です。** iPhone 実機での動作は、まだ確認していません。手順は [docs/manual-test-ios.md](docs/manual-test-ios.md) にあります。
+
+## 使い方
+
+1. ZIP またはフォルダを選びます。大きな作品は、無圧縮 ZIP64 かフォルダをおすすめします。
+2. 起動する EXE を選び、「Wine で起動を試す」を押します。初回は実行環境（約 100 MB）を取得し、端末内に保存します。
+3. ゲームなしで確かめるときは「ゲームなしで動作テスト」を押します。Wine 付属のメモ帳が開きます。
+
+**この版では、ゲーム内の変更やセーブは終了時にすべて消えます。** 元のファイルは変更しません。
+
+| 選び方 | 読み込み方 | 端末の空き容量 |
+|---|---|---|
+| フォルダ | 必要な範囲だけ | 不要 |
+| 無圧縮の ZIP / ZIP64 | 必要な範囲だけ | 不要 |
+| 圧縮（Deflate）ZIP | 端末内の一時領域へ展開 | 展開後の大きさ |
+
+必要な環境は iOS / Safari 18.4 以降です。Boxedwine 26R2 が使う WebAssembly の機能と、iPhone でのフォルダ選択が、どちらもこの版から使えます。
+
+iPhone と Safari では、実行方式の既定が「互換（JIT なし）」になります。「高速（JIT）」では、iOS の Safari で青い背景のまま進まないことを確認しています。
+
+### 対象外
+
+64 ビットの EXE、16 ビットの EXE、.NET の作品、暗号化 ZIP、Deflate 以外の圧縮形式、DRM や外部認証が必要な作品。
+
+## 開発
+
+必要なものは Node.js 22.2 以降、`curl`、`tar` です。
+
+```sh
+npm run build        # dist/ を作成（依存物を取得し、SHA-256 を検証）
+npm run serve        # http://127.0.0.1:8080/notforme/ で配信
+npm test             # 単体テスト（ブラウザ不要）
+```
+
+`npm run build` は npm パッケージのインストールなしで動きます。取得した依存物は `.cache/deps/` に置き、使うたびに検証します。
+
+### ブラウザでの受け入れテスト
+
+Ubuntu 24.04 での準備と実行です。
+
+```sh
+npm ci
+sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-win32
+
+# Chromium
+npx playwright install --with-deps chromium
+npm run test:chromium
+
+# WebKit（WebKitGTK）
+sudo apt-get install -y --no-install-recommends python3-gi gir1.2-webkit-6.0 gir1.2-gtk-4.0 xvfb xauth dbus fonts-noto-cjk
+npm run test:webkit
+
+# 10 GiB の試験を、疎ファイルではなく実データで行う（空きディスク約 11 GiB）
+NOVEL_DENSE=1 BROWSER=chromium node --test tests/browser/large.test.mjs
+```
+
+macOS では、本物の Safari と iOS シミュレータでも確認できます。
+
+```sh
+sudo safaridriver --enable
+npm run test:safari
+SAFARI_PLATFORM=ios-simulator npm run test:safari
+```
+
+テスト用の巨大なファイルと検証用 EXE は、毎回その場で生成します。リポジトリには含めません。
+
+| 環境変数 | 用途 |
+|---|---|
+| `NOVEL_CHROMIUM` | 使用する Chromium の実行ファイル |
+| `WEBKIT_PYTHON` | PyGObject が入っている Python（既定は `/usr/bin/python3`） |
+| `NOVEL_TEST_TMP` | 巨大なテストデータの置き場所 |
+
+### 公開
+
+`main` へマージすると、`.github/workflows/pages.yml` が GitHub Pages へ公開します。最初に一度だけ、リポジトリの **Settings → Pages → Source** を **GitHub Actions** にしてください。PR ではビルドとテストだけを行い、公開しません。
+
+## 構成
+
+| 場所 | 役割 |
+|---|---|
+| `app/index.html`, `app/css`, `app/js/main.js` | 画面 |
+| `app/js/files` | フォルダの読み取り、パスの検査、EXE の判定、形式と役割の推定 |
+| `app/js/archive` | ZIP / ZIP64 の目次、Deflate の展開（Worker） |
+| `app/js/storage` | 一時領域、タブ間の排他、Wine 実行環境の保存 |
+| `app/js/drive` | 同期の範囲読み込み、キャッシュ、書き込み差分、自己診断 |
+| `app/js/launch` | 起動、状態の判定、設定の記憶、ログ、操作ボタン |
+| `scripts` | ビルド、Boxedwine への変更点、日本語環境の追加データ |
+| `tests` | 単体テストと、ブラウザでの受け入れテスト |
+
+設計の理由は [docs/architecture.md](docs/architecture.md)、NOVEL 03 の動作の記録は [docs/novel03-baseline.md](docs/novel03-baseline.md)、検証結果は [docs/test-report.md](docs/test-report.md) にあります。
+
+## ライセンス
+
+配信物に含む第三者のソフトウェアは、ビルドすると `dist/licenses/THIRD_PARTY.txt` に一覧されます。
+
+- Boxedwine 26R2（GPL-2.0-or-later）と、同梱の Wine 11.0 など
+- zip.js 2.8.11（BSD-3-Clause）
+- BIZ UDGothic 1.051（SIL OFL 1.1）

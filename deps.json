@@ -1,0 +1,23 @@
+{
+  "boxedwine": {
+    "file": "Boxedwine-26R2-Web.zip",
+    "url": "https://github.com/danoon2/Boxedwine/releases/download/26.1.1/Boxedwine-26R2-Web.zip",
+    "sha256": "92c72598e456c97494e07a3cb82d677f665e4aae587926b7c239ad991fefbafa",
+    "license": "GPL-2.0-or-later（同梱の Wine などは各ライセンス）",
+    "source": "https://github.com/danoon2/Boxedwine/tree/f64bb0bcf24df3cba50a2fce06ee60f9c9631622"
+  },
+  "zipjs": {
+    "file": "zip.js-2.8.11.tgz",
+    "url": "https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.8.11.tgz",
+    "sha256": "4874041f1cdce319a659f3208493c39a2010e9c916a6c52cbac97b7e7525a558",
+    "license": "BSD-3-Clause",
+    "source": "https://github.com/gildas-lormeau/zip.js"
+  },
+  "bizudgothic": {
+    "file": "BIZUDGothic-1.051.zip",
+    "url": "https://github.com/googlefonts/morisawa-biz-ud-gothic/releases/download/v1.051/BIZUDGothic.zip",
+    "sha256": "30692df621b92df13b88f1360aed1ab6ae50de441bce751a396c6439045cd759",
+    "license": "OFL-1.1",
+    "source": "https://github.com/googlefonts/morisawa-biz-ud-gothic"
+  }
+}
