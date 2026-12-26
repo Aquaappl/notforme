@@ -57,9 +57,9 @@ async function report(t) {
     const log = document.querySelector('#logText').value
     document.querySelector('#closeLog').click()
     const { kind } = document.querySelector('#status').dataset
-    return { kind, text: document.querySelector('#status').textContent, white, log, wasmMiB: frame.Module.HEAPU32?.buffer.byteLength / 1048576 }
+    return { kind, text: document.querySelector('#status').textContent, white, log }
   })
-  for (const line of [state.text, `白い領域 ${state.white}、WebAssembly メモリ ${state.wasmMiB} MiB`, ...state.log.split('\n').slice(0, 60)]) t.diagnostic(line)
+  for (const line of [state.text, `白い領域の割合 ${state.white}`, ...state.log.split('\n').slice(0, 60)]) t.diagnostic(line)
   return state
 }
 
