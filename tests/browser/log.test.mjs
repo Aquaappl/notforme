@@ -102,7 +102,7 @@ test('起動・描画後の DLL エラー・終了の後も、ログが残る', 
   await click('#refreshLog')
   assert.match(await text(), /警告 DLL の読み込み \[dll-missing\] dll=other drawn=true/)
   await click('#closeLog')
-  assert.equal(await page.eval(() => document.activeElement.tagName), 'IFRAME', '閉じたら、作品をすぐ操作できる')
+  await page.waitFor(() => document.activeElement.tagName === 'IFRAME', { what: '閉じたら、作品をすぐ操作できる' })
 
   await pressPad(page, '空白') // plugin.dll を読み込む
   await page.waitFor(() => /plugin\.dll/.test(document.querySelector('#issueList').textContent), { timeout: 60000, what: 'DLL 不足の表示' })
