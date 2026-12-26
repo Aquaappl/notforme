@@ -1,0 +1,424 @@
+name: Pocket Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Build browser player
+        shell: bash
+        run: |
+          curl -fLsS --retry 3 https://github.com/danoon2/Boxedwine/releases/download/26.1.1/Boxedwine-26R2-Web.zip -o engine.zip
+          curl -fLsS --retry 3 https://registry.npmjs.org/fflate/-/fflate-0.8.2.tgz -o lib.tgz
+          set -eu
+          echo '92c72598e456c97494e07a3cb82d677f665e4aae587926b7c239ad991fefbafa  engine.zip' | sha256sum -c -
+          echo '61fd5061e2fc8e5e3e3129f7f2fec7bd78a313e1bf4becbf1cc1cc9998d141dc  lib.tgz' | sha256sum -c -
+          curl -fsSL --retry 3 https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.8.11.tgz -o ziplib.tgz
+          echo '4874041f1cdce319a659f3208493c39a2010e9c916a6c52cbac97b7e7525a558  ziplib.tgz' | sha256sum -c -
+          mkdir -p site/ziplib
+          tar -xzf ziplib.tgz -C site/ziplib package/dist/zip.min.js package/LICENSE
+          unzip -q engine.zip '*/www/st-jit/*' '*/www/data/TinyCore15Wine11.0-web.zip' '*/licenses/*' '*/README.txt' -d upstream
+          cp -r upstream/*/www/* upstream/*/licenses upstream/*/README.txt site/
+          tar -xzf lib.tgz -C site package/umd/index.js package/LICENSE
+          cd site
+          sed -i '/function buildAppFileSystem(callback) {/a\            if(parent.novelFiles) return mountNovel().then(callback).catch(failArchiveSetup);
+          s/Config.persist_d_drive = true;/Config.persist_d_drive = false;/
+          s/Config.Program = getExecutable();/Config.Program = "D:" + String.fromCharCode(92) + parent.gamePath.split("\/").join(String.fromCharCode(92));/
+          s@Config.ProgramArgs = getProgramArgs();@Config.ProgramArgs = parent.launchArgs;@
+          s@Config.WorkingDir = getWorkingDir();@Config.WorkingDir = "/home/username/.wine/dosdevices/d:/" + parent.workDir;@' st-jit/boxedwine-shell.js
+          sed -i '/console.log(text);/a\            parent.note?.(String(text));
+          /console.error(text);/a\            parent.note?.(String(text),true);' st-jit/boxedwine-shell.js
+          cat >>st-jit/boxedwine-shell.js <<'JS'
+
+          window.addEventListener('error',e=>parent.note?.(e.message||'読み込みエラー',true))
+          window.addEventListener('unhandledrejection',e=>parent.note?.(String(e.reason),true))
+          async function mountNovel(){
+           parent.step?.("仮想ドライブを準備中")
+           let budget=8*1048576
+           const cache=new Map(), block=262144
+           for(const [name,file] of parent.novelFiles){
+            if(name.split('/').some(x=>!x||x==='..'||x==='.')||/[\\:\x00]/.test(name))throw Error('Invalid path')
+            const path=Config.d_drive+'/'+name
+            FS.mkdirTree(path.slice(0,path.lastIndexOf('/')))
+            if(file.size<=budget&&file.size<1048576&&!/\.xp3$/i.test(name)){
+             budget-=file.size
+             FS.writeFile(path,new Uint8Array(await file.arrayBuffer()))
+             continue
+            }
+            const n=FS.create(path,0o444)
+            n.usedBytes=file.size
+            n.stream_ops={...n.stream_ops,read(stream,buffer,offset,length,pos){
+             let total=0
+             while(total<length&&pos<file.size){
+              const start=Math.floor(pos/block)*block,key=name+':'+start
+              let bytes=cache.get(key)
+              if(!bytes){
+               const url=URL.createObjectURL(file.slice(start,start+block))
+               try{
+                const req=new XMLHttpRequest()
+                req.open('GET',url,false)
+                req.overrideMimeType('text/plain; charset=x-user-defined')
+                req.send()
+                const raw=req.responseText
+                if(raw.length!==Math.min(block,file.size-start))throw Error('Read failed')
+                bytes=new Uint8Array(raw.length)
+                for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)&255
+               }finally{URL.revokeObjectURL(url)}
+               if(cache.size>=64)cache.delete(cache.keys().next().value)
+               cache.set(key,bytes)
+              }
+              const count=Math.min(length-total,bytes.length-(pos-start))
+              buffer.set(bytes.subarray(pos-start,pos-start+count),offset+total)
+              total+=count;pos+=count
+             }
+             return total
+            },write(){throw new FS.ErrnoError(2)},mmap(){throw new FS.ErrnoError(43)}}
+           }
+          }
+          JS
+          echo 'body{margin:0;background:#10151e;color:white}#controls,#status{color:white}canvas.emscripten{max-width:100vw;max-height:calc(100dvh - 40px);object-fit:contain}#console{display:none}#app:has(#showConsole:checked) #console{display:block}' >> st-jit/boxedwine.css
+          sed -i 's/type=checkbox checked onclick=toggleConsole()/type=checkbox onclick=toggleConsole()/' st-jit/boxedwine.html
+          echo 'Pocket modifies startup, local archive handling, persistence and display in st-jit. Boxedwine source https://github.com/danoon2/Boxedwine/tree/f64bb0bcf24df3cba50a2fce06ee60f9c9631622 . See licenses/ and package/LICENSE (fflate 0.8.2).' >>README.txt
+          cat >index.html <<'HTML'
+          <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Pocket | ローカルゲーム</title>
+          <style>
+          *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#203142,#10151e 70%);color:#eff5ff;font:16px/1.8 system-ui;min-height:100vh}main{width:min(640px,90%);margin:auto;padding:10vh 0}header,nav{display:flex;align-items:center;justify-content:space-between}header{font:bold 21px monospace;letter-spacing:2px}small{color:#73edc2;font:13px monospace}h1{margin:48px 0 0;font-size:clamp(24px,5vw,36px)}p,footer{color:#aec0d3;font-size:14px}label{display:block;text-align:center;border:2px dashed #58758b;border-radius:20px;background:#203344;padding:38px 10px;margin:28px 0;cursor:pointer}label:hover,.over{border-color:#73edc2}svg{display:block;margin:0 auto 20px}button,select{padding:12px 18px;border-radius:9px;border:none;font:bold 15px system-ui;cursor:pointer;background:#73edc2;color:#102129}select{max-width:100%;width:100%;background:#27374a;color:white;margin-bottom:16px}button:disabled{opacity:.4}footer{margin-top:30px;border-top:1px solid #364155;padding-top:18px}iframe{width:100%;height:calc(100vh - 60px);border:none}nav{padding:6px 16px}#msg{overflow-wrap:anywhere}
+
+          #pad{display:flex;justify-content:center;gap:4px;flex-wrap:wrap;touch-action:none;user-select:none}
+          #pad button{padding:10px;min-width:42px;touch-action:none}
+          #pad button:active{background:white}
+          iframe{height:calc(100dvh - 164px);display:block;border:0}
+          @media(max-width:600px){main{padding:4vh 0}h1{margin-top:24px}label{padding:16px;margin:14px 0}}
+          textarea{width:100%;padding:10px;background:#202f40;color:white;font-size:16px;border:1px solid #567;border-radius:10px}
+          select{font-size:16px}#choices{overflow-wrap:anywhere}#choices label{border:0;padding:8px;margin:6px;text-align:left}
+          #diag{position:fixed;inset:65px 5% auto;background:#102230;border:1px solid #456;padding:12px;z-index:3}
+          #logText{height:40dvh;font:12px monospace}
+          #progressText{font-size:12px;text-align:center;color:#8eeecf}
+          iframe{height:calc(100dvh - 192px)}
+          @media(orientation:landscape) and (max-height:550px){#stage:not([hidden]){display:grid;grid-template-columns:1fr 110px}nav,#progressText{grid-column:span 2}iframe{height:calc(100dvh - 86px)}#pad{align-content:center}#pad button{padding:6px}}
+          </style>
+          <main id="home"><header>▣ NOVEL / 03 <small>● LOCAL ONLY</small></header>
+          <h1>ノベルゲームを開く</h1><p>作品のフォルダを選ぶと、形式の候補と EXE の種類を表示します。起動対象は 32 ビット x86 の Windows 作品です。</p>
+          <button id="zpick" onclick="zipfile.click()">ZIP / ZIP64 を選択</button><input hidden id="zipfile" type="file" accept=".zip">
+          <button hidden id="cancelZip">展開を中止</button><p>10 GB 級には無圧縮 ZIP64 またはフォルダを推奨。圧縮 ZIP は展開分の空き容量が必要です。別タブで同時に開かないでください。</p><button id="clearTemp">一時データを削除</button><p>iPhone では「ファイル」で端末にダウンロードしてから選択してください。初回起動時に約100 MB の実行環境を取得します。</p><label id="drop"><svg width="64" height="48" viewBox="0 0 64 48" fill="#73edc2"><path d="M2 4h23l6 7h30v32H2z" opacity=".5"/><path d="M2 17h62l-6 28H2z"/></svg>フォルダをここにドロップ<br><p>または</p><button type="button" id="pick">フォルダを選択</button><input hidden id="files" type="file" webkitdirectory multiple></label>
+          <p id="report"></p><div id="msg" role="status"></div><section id="choices" hidden><select id="exe" aria-label="起動ファイル"></select><div>作業フォルダ</div><select id="folder" aria-label="作業フォルダ"></select>
+          <details><summary>起動引数と設定</summary><p>引数は1行に1つ。空白を含む場合も引用符は不要です。通常は空欄のままにします。</p>
+          <textarea id="paramsBox" rows="3" aria-label="起動引数" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+          <label><input type="checkbox" id="remember"> 起動設定をこのブラウザに記憶</label>
+          <p>EXE のパス、作業フォルダ、引数を記憶します。秘密情報は入力しないでください。解除して起動すると記憶を削除します。</p></details>
+          <p>候補は名前からの推定です。インストーラーや削除ツールに注意してください。</p><button id="play">▶ Wine で起動を試す</button></section>
+          <footer><button id="trial">ランチャー動作テスト</button><p>ゲーム不要。Wine 付属のメモ帳を開きます。約100 MB の通信が発生する場合があります。</p>ゲームは外部に送信されません。信頼できるフォルダだけを選択してください。終了時に変更やセーブは消えます。<br>Boxedwine 26R2 · WebAssembly · 試作版</footer></main>
+          <section hidden id="stage"><nav><button id="backBtn">← 終了</button><button onclick="stage.requestFullscreen?.()">全画面</button><button id="logBtn">ログ</button></nav><div id="progressText" role="status"></div><div id="diag" hidden>端末内ログ（ファイル名や引数を含みます）<textarea readonly id="logText"></textarea><button onclick="diag.hidden=true">閉じる</button></div><iframe id="screenFrame" allowfullscreen></iframe><div id="pad"></div></section>
+          <script src="ziplib/package/dist/zip.min.js"></script><script src="package/umd/index.js"></script><script>
+          function role(path){
+           const name=path.split('/').pop().toLowerCase()
+           if(/unins|remove|crash|updat|redist|install|patcher/.test(name))return '管理ツール候補'
+           if(/launcher|launch|startup|起動|ランチャ/.test(name))return 'ランチャー候補'
+           if(/config|setting|option|環境設定/.test(name))return '設定候補'
+           return '本体・その他'
+          }
+          let profile='',profiles={},logs=[]
+          function configure(list){
+           const dirs=new Set([''])
+           for(const [p] of list){
+            let dir=''
+            for(const part of p.split('/').slice(0,-1)){
+             dir=dir?dir+'/'+part:part;dirs.add(dir)
+            }
+           }
+           folder.replaceChildren(new Option('EXE と同じ場所','@auto'))
+           for(const d of [...dirs].sort())folder.add(new Option(d||'選択フォルダの直下',d))
+           const key=list.filter(([p])=>/\.exe$/i.test(p)).map(([p,f])=>p+'#'+f.size).sort().join('|')
+           let hash=0
+           for(const ch of key)hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0
+           profile='novel-v1-'+hash
+           profiles={}
+           try{profiles=JSON.parse(localStorage.getItem(profile)||'{}')}catch{}
+           remember.checked=!!profiles.last
+           if([...exe.options].some(o=>!o.disabled&&o.value===profiles.last))exe.value=profiles.last
+           exe.onchange=()=>{
+            play.disabled=!exe.value
+            const pref=profiles[exe.value]
+            paramsBox.value=pref?.args||''
+            folder.value=pref?.dir??'@auto'
+            if(folder.selectedIndex<0)folder.value='@auto'
+            if(exe.value)msg.textContent=role(exe.value)+' ｜ '+exe.value
+           }
+           exe.onchange()
+          }
+          function prepare(){
+           const path=exe.value
+           if(!path)throw Error('EXE を選択してください')
+           window.workDir=folder.value==='@auto'?path.split('/').slice(0,-1).join('/'):folder.value
+           window.launchArgs=paramsBox.value.split(/\r?\n/).filter(Boolean)
+           if(remember.checked){
+            profiles.last=path;profiles[path]={dir:folder.value,args:paramsBox.value}
+            try{localStorage.setItem(profile,JSON.stringify(profiles))}catch{alert('設定の記憶に失敗しました。今回は保存せずに起動します。')}
+           }else{
+            profiles={}
+            try{localStorage.removeItem(profile)}catch{}
+           }
+           logs=[];diag.hidden=true
+           step('実行環境を読み込み中')
+          }
+          window.step=text=>{
+           progressText.textContent=text
+           logs.push(text);renderLog()
+          }
+          function renderLog(){
+           logs=logs.slice(-60)
+           logText.value=logs.join('\n')
+           logText.scrollTop=logText.scrollHeight
+          }
+          window.note=(text,error=false)=>{
+           if(/Launching .*wine/i.test(text))progressText.textContent='Wine 起動処理中'
+           if(/Showing Window/i.test(text))progressText.textContent='ウィンドウ表示'
+           if(/wine: (failed to open|cannot find)|could not load kernel32/i.test(text))progressText.textContent='EXE を開けません。ログを確認してください'
+           else if(error&&/abort|exception|unable to prepare|out of memory|runtimeerror/i.test(text))progressText.textContent='実行エラー ｜ ログを確認してください'
+           if(!/MIPS|compiledBlocks|ran main loop/.test(text)){logs.push(text.slice(0,500));renderLog()}
+          }
+          backBtn.onclick=()=>{
+           if(!confirm('実行を終了しますか？ ゲーム内の変更は失われます。'))return
+           screenFrame.src='about:blank';stage.hidden=true;home.hidden=false;drop.style.display='';drop.hidden=false;choices.hidden=false
+          }
+          logBtn.onclick=()=>{diag.hidden=!diag.hidden;renderLog()}
+
+          let entries=[]
+          const trial=document.getElementById('trial')
+          trial.onclick=async()=>{
+           trial.disabled=true
+           choices.hidden=true
+           msg.textContent='テスト用の Wine を取得中（約100 MB）'
+           try{
+            const r=await fetch('data/TinyCore15Wine11.0-web.zip')
+            if(!r.ok)throw Error('Wine 取得失敗 HTTP '+r.status)
+            const prefix='opt/wine/lib/wine/i386-windows/'
+            const files=fflate.unzipSync(new Uint8Array(await r.arrayBuffer()),{filter:x=>[prefix+'start.exe',prefix+'notepad.exe'].includes(x.name)})
+            const list=['start.exe','notepad.exe'].map(n=>{
+             if(!files[prefix+n])throw Error('テスト用ファイルが見つかりません。')
+             return [n,new Blob([files[prefix+n]])]
+            })
+            await inspect(list)
+            exe.value='start.exe';exe.onchange()
+            paramsBox.value='/wait\nnotepad.exe';folder.value='@auto';remember.checked=false
+            msg.textContent='動作テスト ｜ 起動すると Wine の start.exe がメモ帳を開きます。'
+            choices.scrollIntoView()
+           }catch(e){fail(e)}finally{trial.disabled=false}
+          }
+
+          if(!stage.requestFullscreen)stage.querySelectorAll('button')[1].hidden=true
+          for(const [label,code,num,key=code] of [['←','ArrowLeft',37],['↑','ArrowUp',38],['↓','ArrowDown',40],['→','ArrowRight',39],['Z','KeyZ',90,'z'],['X','KeyX',88,'x'],['決定','Enter',13],['空白','Space',32,' '],['Esc','Escape',27]]){
+           const b=document.createElement('button')
+           b.textContent=label;pad.append(b)
+           function send(type){
+           const w=screenFrame.contentWindow,c=w.document.querySelector('#canvas')
+           if(!c)return
+           c.tabIndex=0;c.focus({preventScroll:true})
+           c.dispatchEvent(new w.KeyboardEvent(type,{key,code,keyCode:num,which:num,bubbles:true,cancelable:true}))
+           }
+           b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);send('keydown')}
+           b.onlostpointercapture=()=>send('keyup')
+          }
+          const MiB=1048576
+          function human(n){return n>=1024*MiB?(n/(1024*MiB)).toFixed(2)+' GiB':(n/MiB).toFixed(1)+' MiB'}
+          const tempName='novel03-'+location.pathname.split('/').filter(Boolean).join('-')+'.tmp'
+          let pending=false,controller
+          async function deleteTemp(){
+           if(!navigator.storage?.getDirectory)return
+           try{await (await navigator.storage.getDirectory()).removeEntry(tempName)}
+           catch(e){if(e.name!=='NotFoundError')throw e}
+          }
+          clearTemp.onclick=async()=>{
+           if(pending)return
+           try{
+            await navigator.locks.request(tempName,{ifAvailable:true},async lock=>{
+             if(!lock)throw Error('別タブで展開中です。')
+             await deleteTemp()
+             entries=[];window.novelFiles=null;choices.hidden=true;files.value='';report.textContent=''
+             msg.textContent='一時データを削除しました。'
+            })
+           }catch(e){fail(e)}
+          }
+          cancelZip.onclick=()=>controller?.abort()
+          async function fromZip(file,signal){
+           const reader=new zip.ZipReader(new zip.BlobReader(file),{useWebWorkers:false,filenameEncoding:'shift_jis'})
+           let sink,handle,success=false
+           try{
+           const items=[],seen=new Set()
+           let needed=0,total=0
+           for await(const entry of reader.getEntriesGenerator()){
+            signal.throwIfAborted()
+            const name=entry.filename.replaceAll('\\','/')
+            if(entry.directory||name.startsWith('__MACOSX/'))continue
+            if(entry.encrypted||![0,8].includes(entry.compressionMethod))throw Error('暗号化または未対応の圧縮形式です。展開済みフォルダを選択してください。')
+            if(/[:\x00]/.test(name)||name.split('/').some(s=>!s||s==='.'||s==='..')||seen.has(name))throw Error('重複または不正なパスです。')
+            seen.add(name)
+            if(seen.size>100000)throw Error('10万ファイルを超えています。')
+            if(!Number.isSafeInteger(total+=entry.uncompressedSize))throw Error('ファイルサイズが不正です。')
+            if(entry.compressionMethod===8)needed+=entry.uncompressedSize
+            items.push({name,entry})
+           }
+           const useDisk=needed>4*MiB
+           if(useDisk){
+            if(!navigator.storage?.getDirectory)throw Error('このブラウザでは一時保存できません。無圧縮ZIPかフォルダを使用してください。')
+            await deleteTemp()
+            const estimate=await navigator.storage.estimate?.()
+            const free=estimate?.quota-estimate?.usage
+            if(needed>free)throw Error('空き容量不足です。展開に '+human(needed)+' 必要です。無圧縮ZIPかフォルダを使用してください。')
+            if(needed>512*MiB&&!confirm('圧縮データの展開に端末の一時領域を '+human(needed)+' 使用します。続けますか？'))throw new DOMException('中止','AbortError')
+            handle=await (await navigator.storage.getDirectory()).getFileHandle(tempName,{create:true})
+            if(!handle.createWritable)throw Error('一時保存に未対応です。無圧縮ZIPかフォルダを使用してください。')
+            sink=await handle.createWritable()
+           }
+           let written=0,last=0,fill=0
+           const batch=new Uint8Array(MiB)
+           async function append(bytes){
+            for(let k=0;k<bytes.length;){
+             const len=Math.min(MiB-fill,bytes.length-k)
+             batch.set(bytes.subarray(k,k+len),fill)
+             fill+=len;k+=len
+             if(fill===MiB){await sink.write(batch);fill=0}
+            }
+           }
+           for(const [i,item] of items.entries()){
+            signal.throwIfAborted()
+            const e=item.entry
+            if(performance.now()-last>150){msg.textContent='準備 '+(i+1)+' / '+items.length+' ｜ 展開 '+human(written)+' / '+human(needed);last=performance.now()}
+            if(e.compressionMethod===0){
+             const h=new DataView(await file.slice(e.offset,e.offset+30).arrayBuffer())
+             if(h.byteLength!==30||h.getUint32(0,true)!==0x04034b50||e.compressedSize!==e.uncompressedSize)throw Error('ZIP ヘッダーが不正です。')
+             const pos=e.offset+30+h.getUint16(26,true)+h.getUint16(28,true)
+             if(pos+e.uncompressedSize>file.size)throw Error('ZIP が途中で切れています。')
+             item.blob=file.slice(pos,pos+e.uncompressedSize)
+            }else{
+             item.start=written
+             const parts=[]
+             await e.getData(new WritableStream({async write(bytes){
+              signal.throwIfAborted()
+              written+=bytes.length
+              if(written-item.start>e.uncompressedSize)throw Error('展開サイズが不正です。')
+              if(sink)await append(bytes)
+              else parts.push(bytes.slice())
+              if(performance.now()-last>150){msg.textContent='展開中 '+human(written)+' / '+human(needed);last=performance.now()}
+             }}),{checkSignature:true,signal,useWebWorkers:false})
+             if(written-item.start!==e.uncompressedSize)throw Error('展開データが不完全です。')
+             if(!sink)item.blob=new Blob(parts)
+            }
+           }
+           if(sink){
+            if(fill)await sink.write(batch.subarray(0,fill))
+            await sink.close();sink=null
+            const tmp=await handle.getFile()
+            for(const item of items)if(!item.blob)item.blob=tmp.slice(item.start,item.start+item.entry.uncompressedSize)
+           }
+           success=true
+           return items.map(x=>[x.name,x.blob])
+           }finally{
+            if(sink)await sink.abort().catch(()=>{})
+            if(!success&&handle)await deleteTemp().catch(()=>{})
+            await reader.close()
+           }
+          }
+          zipfile.onchange=async()=>{
+           const file=zipfile.files[0];if(!file||pending)return
+           pending=true;controller=new AbortController()
+           choices.hidden=true;entries=[];window.novelFiles=null;files.value='';report.textContent='';msg.textContent='ZIP64 / ZIP を確認中…'
+           for(const b of [files,pick,zpick,trial,clearTemp])b.disabled=true
+           cancelZip.hidden=false
+           try{
+            const read=()=>fromZip(file,controller.signal)
+            const list=navigator.locks?await navigator.locks.request(tempName,{ifAvailable:true},lock=>{
+             if(!lock)throw Error('別タブで展開中です。')
+             return read()
+            }):await read()
+            await inspect(list)
+           }catch(e){fail(Error(e.name==='AbortError'?'展開を中止しました。':e.name==='QuotaExceededError'?'端末の一時領域が不足しています。無圧縮ZIPを使用してください。':e.message))}
+           finally{
+            pending=false;zipfile.value='';cancelZip.hidden=true
+            for(const b of [files,pick,zpick,trial,clearTemp])b.disabled=false
+           }
+          }
+          pick.onclick=e=>{e.preventDefault();files.click()}
+          files.onchange=()=>inspect([...files.files].map(f=>[f.webkitRelativePath.split('/').slice(1).join('/')||f.name,f]))
+          async function walk(item,path,out){
+           if(item.isFile){out.push([path+item.name,await new Promise((ok,no)=>item.file(ok,no))]);return}
+           const r=item.createReader()
+           for(;;){const batch=await new Promise((ok,no)=>r.readEntries(ok,no));if(!batch.length)return
+           for(const child of batch)await walk(child,path+child.name+'/',out)}
+          }
+          window.ondragover=e=>{e.preventDefault();drop.className='over'}
+          window.ondragleave=()=>drop.className=''
+          window.ondrop=async e=>{
+           e.preventDefault();drop.className=''
+           if(pending)return
+           try{const root=e.dataTransfer.items[0]?.webkitGetAsEntry()
+           if(!root?.isDirectory||e.dataTransfer.items.length!==1)throw Error('フォルダを1つ選んでください。')
+           const out=[];await walk(root,'',out);await inspect(out)}catch(err){fail(err)}
+          }
+          function fail(err){choices.hidden=true;msg.textContent=err.message}
+          async function kind(file){
+           const v=new DataView(await file.slice(0,64).arrayBuffer())
+           if(v.byteLength<64||v.getUint16(0,true)!==0x5a4d)return '不明'
+           const i=v.getUint32(60,true),p=new DataView(await file.slice(i,i+26).arrayBuffer())
+           if(p.byteLength<26||p.getUint32(0,true)!==17744)return '対象外'
+           return p.getUint16(4,true)===332&&p.getUint16(24,true)===267?'x86':p.getUint16(4,true)===34404?'x64':'対象外'
+          }
+          async function inspect(list){
+           try{
+           choices.hidden=true;report.textContent="";exe.replaceChildren();msg.textContent='確認中…'
+           const size=list.reduce((n,[,f])=>n+f.size,0)
+           if(list.length>100000)throw Error('試作版の上限は100,000ファイルです。')
+
+           entries=list
+           const formats=[
+            ['吉里吉里系',/\.(xp3|ks|tjs)$/i],
+            ['NScripter 系',/(^|\/)(nscript\.dat|nscr_sec\.dat|arc[0-9]*\.nsa|onscripter\.exe)$/i],
+            ['Ren’Py',/\.(rpa|rpyc|rpy)$/i],
+            ['ティラノスクリプト',/(^|\/)tyrano\/|tyrano\.js$/i],
+            ['Artemis',/\.pfs$/i],
+            ['Unity',/(^|\/)UnityPlayer\.dll$/i]
+           ]
+           const found=formats.filter(([,rx])=>list.some(([p])=>rx.test(p))).map(([n])=>n)
+           report.textContent='形式候補 ｜ '+(found.join('、')||'不明')+'　・　'+list.length+' 件　'+human(size)+'。形式はファイル名からの推定です。専用 DLL や外部認証が必要な作品は起動できない場合があります。'
+            for(const [path,file] of list.filter(([n])=>/\.exe$/i.test(n)).sort()){
+           const type=await kind(file),o=new Option(role(path)+' ｜ '+path+'  ['+type+']',path)
+           o.disabled=type!=='x86';exe.add(o)}
+           if(!exe.length)throw Error('EXE が見つかりません。')
+           const supported=[...exe.options].filter(o=>!o.disabled)
+           if(supported.length>1){
+            const placeholder=new Option('起動する EXE を選択してください','')
+            placeholder.disabled=true;exe.add(placeholder,0);exe.selectedIndex=0
+           }else exe.selectedIndex=supported.length?supported[0].index:-1
+           configure(list)
+           play.disabled=!exe.value;choices.hidden=false
+           msg.textContent=!supported.length?'対応する32ビット x86 EXE がありません。':'起動する EXE を確認してください。'
+           }catch(err){fail(err)}
+          }
+          play.onclick=async()=>{
+           try{
+           prepare();const path=exe.value;choices.hidden=true;drop.hidden=true;drop.style.display='none';msg.textContent='仮想ドライブを準備中…'
+           window.gamePath=path;window.novelFiles=entries
+           home.hidden=true;stage.hidden=false
+           screenFrame.src='st-jit/boxedwine.html?root=TinyCore15Wine11.0-web.zip&storage=memory&auto=true&wine-override=nomono&rootBase=../data/&appBase=../data/'
+           }catch(err){drop.hidden=false;drop.style.display='';fail(err)}
+          }
+          </script></html>
+          HTML
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
