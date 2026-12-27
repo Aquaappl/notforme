@@ -213,6 +213,16 @@ test('画面が単色のままでも、失敗や終了とは言わない', async
   await quit(page)
 })
 
+test('XP3 にまとめていない作品も、日本語のサブフォルダから動かせる', async () => {
+  const files = Object.fromEntries(Object.entries(demoFiles()).map(([name, data]) => ['データ/' + name, data]))
+  await pickAndRead(page, 'folder', folder('loose', files))
+  await press('engineKrkr')
+  await start()
+  await drawn()
+  await inLog('NOVEL05 ready', 'スクリプトの開始')
+  await quit(page)
+})
+
 test('4 GiB を超える位置にある XP3 の中身を、必要な分だけ読む', async () => {
   const { header, body, index } = packParts(demoFiles(), { base: 4 * GiB + 12345 })
   mkdirSync(join(dir, 'large', secret), { recursive: true })
