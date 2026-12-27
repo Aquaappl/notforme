@@ -252,6 +252,12 @@ test('吉里吉里モード: 自作のデータを実際のエンジンで動か
     // 音声の許可を得るため、本物のタップとして扱われる操作を使う。ブラウザの操作部に重なって届かないことがあるので、
     // そのときはスクリプトから押し、音は「音を再開」のタップで始める
     await page.eval(() => document.querySelector('#play').addEventListener('click', () => { window.pressed = true }, { once: true }))
+    await page.eval(() => {
+      window.touches = []
+      for (const type of ['pointerdown', 'click']) addEventListener(type, event => window.touches.push(`${type} ${Math.round(event.clientX)},${Math.round(event.clientY)} ${event.target.id || event.target.tagName}`), true)
+      const box = document.querySelector('#play').getBoundingClientRect()
+      window.touches.push(`#play ${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)} 画面 ${innerWidth}×${innerHeight}`)
+    })
     await page.click('#play')
     await new Promise(resolve => setTimeout(resolve, 2000))
     const real = await page.eval(() => {
@@ -259,6 +265,7 @@ test('吉里吉里モード: 自作のデータを実際のエンジンで動か
       if (!pressed) document.querySelector('#play').click()
       return pressed
     })
+    t.diagnostic(`${round}: ${await page.eval(() => window.touches.join(' / '))}`)
     t.diagnostic(`${round}: 起動ボタンのタップ ${real ? '届いた' : '届かなかったため、スクリプトから押した'}`)
     await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 120000, what: '実行画面への切り替え' })
     let sound = true

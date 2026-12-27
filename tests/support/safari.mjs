@@ -98,7 +98,14 @@ async function connect(driver, simulator, url) {
     /** 利用者の操作として扱われるタップ。 */
     async click(selector) {
       const found = await request('POST', session + '/element', { using: 'css selector', value: selector })
-      await request('POST', `${session}/element/${Object.values(found)[0]}/click`, {})
+      const [key, id] = Object.entries(found)[0]
+      await request('POST', session + '/actions', { actions: [{
+        type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' },
+        actions: [
+          { type: 'pointerMove', duration: 0, origin: { [key]: id }, x: 0, y: 0 },
+          { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 80 }, { type: 'pointerUp', button: 0 },
+        ],
+      }] })
     },
     async reload() {
       await request('POST', session + '/refresh', {})

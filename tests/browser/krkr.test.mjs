@@ -65,7 +65,7 @@ async function tapIn(width, height, x, y) {
   await new Promise(resolve => setTimeout(resolve, 200))
 }
 
-const MARKS = ['engine', 'present', 'content', 'ready', 'decoded', 'started', 'sound']
+const MARKS = ['audio', 'engine', 'present', 'content', 'ready', 'decoded', 'started', 'sound']
 const readMarks = async () => Object.fromEntries([...(await publicLog(page)).matchAll(/\[timing\] mark=(\w+) ms=(\d+)/g)].map(([, name, ms]) => [name, Number(ms)]))
 
 test('自作のデータで、描画・日本語の本文・進行・分岐・発音を確かめる', async () => {
@@ -95,7 +95,7 @@ test('自作のデータで、描画・日本語の本文・進行・分岐・�
   await inLog('NOVEL05 mark no', '2 つ目の選択肢')
 
   const marks = await readMarks()
-  for (const name of MARKS) assert.ok(marks[name] > 0, `${name} が記録されていない: ${JSON.stringify(marks)}`)
+  for (const name of MARKS) assert.ok(marks[name] >= 0, `${name} が記録されていない: ${JSON.stringify(marks)}`)
   assert.ok(marks.engine <= marks.present && marks.present <= marks.content && marks.started <= marks.sound + 50, JSON.stringify(marks))
   console.log(`  ${BROWSER} 初回: ${JSON.stringify(marks)}`)
 

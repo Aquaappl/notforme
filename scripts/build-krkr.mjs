@@ -88,15 +88,17 @@ function build() {
   const { source, kag } = checkout()
   const cache = join(WORK, 'emcache')
   const objects = join(WORK, 'obj')
-  rmSync(objects, { recursive: true, force: true })
+  for (const dir of [objects, cache]) rmSync(dir, { recursive: true, force: true })
   // ビルド時刻や置き場所を成果物に残さない
   const env = { ...process.env, PATH: join(prefix, 'bin') + ':' + process.env.PATH, EM_CACHE: cache, CONDA_PREFIX: prefix, SOURCE_DATE_EPOCH: '1767225600', LANG: 'C.UTF-8' }
   delete env.EM_CONFIG
-  const map = `-ffile-prefix-map=${WORK}=/krkr`
+  // 付属ライブラリ（SDL など）の翻訳にも効くよう、コンパイラの呼び出し全体に足す
+  const wrapper = join(WORK, 'compiler.sh')
+  writeFileSync(wrapper, `#!/bin/sh\nexec "$@" '-ffile-prefix-map=${WORK}=/krkr'\n`, { mode: 0o755 })
+  env.EM_COMPILER_WRAPPER = wrapper
   run('cmake', ['-S', source, '-B', objects, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
     '-DCMAKE_TOOLCHAIN_FILE=' + join(prefix, 'lib/emscripten-3.1.58/cmake/Modules/Platform/Emscripten.cmake'),
     '-DCMAKE_CROSSCOMPILING_EMULATOR=' + join(prefix, 'bin/node'),
-    '-DCMAKE_C_FLAGS=' + map, '-DCMAKE_CXX_FLAGS=' + map,
     '-DOPTION_ENABLE_EXTERNAL_PLUGINS=OFF', '-DKRKRSDL2_EMSCRIPTEN_ENABLE_WASM_SIMD=ON', '-DKRKRSDL2_EMSCRIPTEN_INITIAL_MEMORY=67108864'], { env })
   run('ninja', ['-C', objects], { env })
 

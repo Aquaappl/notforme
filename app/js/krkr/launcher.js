@@ -6,6 +6,7 @@ import { AudioGate } from './audio.js'
 
 /** 計測する時点。起動のタップを 0 とする。公開用ログには、この名前とミリ秒だけを残す。 */
 export const MARKS = {
+  audio: '音声の準備',
   engine: 'エンジンの開始',
   present: '最初の描画',
   content: '単色でない最初の画面',
@@ -43,6 +44,7 @@ export class KrkrLauncher {
     this.marks = {}
     this.state = null
     this.audio.open()
+    this.#mark('audio')
   }
 
   /** @param {{files: {path: string, blob: Blob}[], project: string, assets: object, waited: number}} launch */
@@ -92,7 +94,7 @@ export class KrkrLauncher {
   #mark(name) {
     if (!this.marks || name in this.marks) return
     this.marks[name] = Math.round(performance.now() - this.tapped)
-    this.log.event('timing', { mark: name, ms: this.marks[name] }, { stage: ['decoded', 'started', 'sound'].includes(name) ? 'audio' : 'krkr' })
+    this.log.event('timing', { mark: name, ms: this.marks[name] }, { stage: ['audio', 'decoded', 'started', 'sound'].includes(name) ? 'audio' : 'krkr' })
   }
 
   #record(level, code, text, stage = 'krkr', facts = {}) {

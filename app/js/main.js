@@ -361,7 +361,11 @@ function releaseAll() {
 }
 addEventListener('blur', releaseAll)
 addEventListener('pagehide', releaseAll)
-document.addEventListener('visibilitychange', releaseAll)
+document.addEventListener('visibilitychange', () => {
+  releaseAll()
+  // 戻ったときに音の再開を試みる。ブラウザが許さなければ「音を再開」が残る
+  if (!document.hidden && !$('stage').hidden) krkrLauncher.audio.resume()
+})
 matchMedia('(orientation: portrait)').addEventListener('change', releaseAll)
 followViewport($('stage'), () => trackPad.draw())
 
