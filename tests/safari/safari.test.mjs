@@ -246,7 +246,11 @@ test('吉里吉里モード: 自作のデータを実際のエンジンで動か
     })
     await new Promise(resolve => setTimeout(resolve, 500))
     await idle()
-    await page.eval(() => scrollTo(0, document.documentElement.scrollHeight))
+    // ブラウザの操作部から離れるよう、ボタンを画面の中ほどへ置く
+    await page.eval(() => {
+      document.body.style.paddingBottom = '60vh'
+      document.querySelector('#play').scrollIntoView({ block: 'center' })
+    })
     await new Promise(resolve => setTimeout(resolve, 1000))
     await page.screenshot('krkr-ready')
     // 音声の許可を得るため、本物のタップとして扱われる操作を使う。ブラウザの操作部に重なって届かないことがあるので、
@@ -258,7 +262,7 @@ test('吉里吉里モード: 自作のデータを実際のエンジンで動か
       const box = document.querySelector('#play').getBoundingClientRect()
       window.touches.push(`#play ${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)} 画面 ${innerWidth}×${innerHeight}`)
     })
-    await page.click('#play')
+    await page.click('#play').catch(error => t.diagnostic(`${round}: タップを送れない ${error.message}`))
     await new Promise(resolve => setTimeout(resolve, 2000))
     const real = await page.eval(() => {
       const pressed = Boolean(window.pressed)
@@ -273,7 +277,7 @@ test('吉里吉里モード: 自作のデータを実際のエンジンで動か
       await page.waitFor(() => ['ok', 'error'].includes(document.querySelector('#status').dataset.kind) || /判定できません/.test(document.querySelector('#status').textContent), { timeout: 60000, what: '描画の検出' })
       if (await page.eval(() => !document.querySelector('#audioStopped').hidden)) {
         t.diagnostic(`${round}: 音が止まった状態で始まった。「音を再開」を押す`)
-        await page.click('#resumeAudio')
+        await page.click('#resumeAudio').catch(error => t.diagnostic(`${round}: タップを送れない ${error.message}`))
       }
       await page.waitFor(() => document.querySelector('#stageAnswer button'), { timeout: 15000, what: '音の検出' }).catch(() => { sound = false })
       await page.screenshot('krkr-' + (round === '初回' ? 'first' : 'cached'))

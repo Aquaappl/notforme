@@ -95,14 +95,16 @@ async function connect(driver, simulator, url) {
         await sleep(interval)
       }
     },
-    /** 利用者の操作として扱われるタップ。 */
+    /** 利用者の操作として扱われるタップ。シミュレータで受け付けられないことがあるので、届いたかどうかは呼び出し側で確かめる。 */
     async click(selector) {
-      const found = await request('POST', session + '/element', { using: 'css selector', value: selector })
-      const [key, id] = Object.entries(found)[0]
+      const [x, y] = await page.eval(selector => {
+        const box = document.querySelector(selector).getBoundingClientRect()
+        return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]
+      }, selector)
       await request('POST', session + '/actions', { actions: [{
         type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' },
         actions: [
-          { type: 'pointerMove', duration: 0, origin: { [key]: id }, x: 0, y: 0 },
+          { type: 'pointerMove', duration: 0, origin: 'viewport', x, y },
           { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 80 }, { type: 'pointerUp', button: 0 },
         ],
       }] })
