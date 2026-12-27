@@ -4,6 +4,7 @@
 //    決めるが、glibc 側のロケールがないと setlocale が失敗し、日本語のファイル名が壊れる。
 //    LC_CTYPE の文字分類は en_US.UTF-8 と共通なので、リンクで足りる（.link は Boxedwine の表記）。
 // 2. 日本語フォントを追加し、作品がよく指定する Windows の書体名を割り当てる。
+// 3. ゲームでは使わない Wine のサービスを止め、起動を短くする。
 
 const FIXED = 'BIZ UDGothic'
 const PROPORTIONAL = 'BIZ UDPGothic'
@@ -23,13 +24,28 @@ export function addFontReplacements(userReg) {
   return `${userReg.trimEnd()}\n\n[Software\\\\Wine\\\\Fonts\\\\Replacements]\n${lines.join('\n')}\n`
 }
 
+// Bluetooth、HID（ゲームパッド）、イベントログ。ネットワークや PlugPlay は、作品が状態を尋ねることがあるので残す
+const UNUSED_SERVICES = ['Eventlog', 'winebth', 'winebus', 'winehid']
+
+/** 文字コードを変えないよう、1 バイトを 1 文字として扱う。 */
+export function disableServices(systemReg) {
+  let text = Array.from(systemReg, byte => String.fromCharCode(byte)).join('')
+  let count = 0
+  for (const name of UNUSED_SERVICES) {
+    text = text.replaceAll(new RegExp(`(\\[System\\\\\\\\(?:CurrentControlSet|ControlSet001)\\\\\\\\Services\\\\\\\\${name}\\][^[]*?"Start"=dword:)\\w{8}`, 'g'), (_, head) => (count++, head + '00000004'))
+  }
+  if (count !== UNUSED_SERVICES.length) throw new Error(`止めるサービスが ${count} 件しか見つかりません`)
+  return Uint8Array.from(text, char => char.charCodeAt(0))
+}
+
 /**
- * @param {{userReg: string, fonts: Record<string, Uint8Array>}} input
+ * @param {{systemReg: Uint8Array, userReg: string, fonts: Record<string, Uint8Array>}} input
  * @returns {Record<string, string | Uint8Array>} ZIP 内のパスと内容
  */
-export function japaneseOverlay({ userReg, fonts }) {
+export function japaneseOverlay({ systemReg, userReg, fonts }) {
   const files = {
     'usr/lib/locale/ja_JP.utf8.link': 'en_US.utf8',
+    [PREFIX + 'system.reg']: disableServices(systemReg),
     [PREFIX + 'user.reg']: addFontReplacements(userReg),
   }
   for (const [name, bytes] of Object.entries(fonts)) files[PREFIX + 'drive_c/windows/Fonts/' + name] = bytes

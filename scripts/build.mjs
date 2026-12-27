@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { DEPS, fetchDep, ROOT } from './deps.mjs'
 import { japaneseOverlay } from './ja-overlay.mjs'
-import { applyPatches, HTML_PATCHES, SHELL_PATCHES } from './shell-patches.mjs'
+import { applyPatches, ENGINE_PATCHES, HTML_PATCHES, SHELL_PATCHES } from './shell-patches.mjs'
 import { checkSite } from './check-site.mjs'
 import { versionedPage } from './versioned-page.mjs'
 import { ENGINE_DIR, engineReady, SOURCES } from './build-krkr.mjs'
@@ -78,7 +78,8 @@ const decoder = new TextDecoder()
 for (const build of ['st-jit', 'st']) {
   const from = `${top}/www/${build}/`
   const to = `runtime/${build}/`
-  for (const name of ['boxedwine.js', 'boxedwine.wasm', 'boxedwine.css', 'fsfs.js']) write(to + name, await engine.read(from + name))
+  write(to + 'boxedwine.js', applyPatches('boxedwine.js', decoder.decode(await engine.read(from + 'boxedwine.js')), ENGINE_PATCHES))
+  for (const name of ['boxedwine.wasm', 'boxedwine.css', 'fsfs.js']) write(to + name, await engine.read(from + name))
   write(to + 'boxedwine-shell.js', applyPatches('boxedwine-shell.js', decoder.decode(await engine.read(from + 'boxedwine-shell.js')), SHELL_PATCHES))
   write(to + 'boxedwine.html', applyPatches('boxedwine.html', decoder.decode(await engine.read(from + 'boxedwine.html')), HTML_PATCHES))
 }
@@ -107,6 +108,7 @@ for (const name of TRIAL) write('data/trial/' + name, await wine.read(WINE_EXES 
 // --- 日本語環境
 const fonts = await openArchive(fetchDep('bizudgothic'))
 const overlay = japaneseOverlay({
+  systemReg: await wine.read('home/username/.wine/system.reg'),
   userReg: decoder.decode(await wine.read('home/username/.wine/user.reg')),
   fonts: {
     'BIZUDGothic-Regular.ttf': await fonts.read('BIZUDGothic-Regular.ttf'),
@@ -137,7 +139,7 @@ write('licenses/THIRD_PARTY.txt', [
   'Boxedwine の boxedwine-shell.js と boxedwine.html には、起動設定の受け渡し、仮想ドライブ、',
   '文字入力、ログ、表示に関する変更を加えています。変更内容は、このサイトのリポジトリの',
   'scripts/shell-patches.mjs にあります: https://github.com/Aquaappl/notforme',
-  'boxedwine.js と boxedwine.wasm は変更していません。',
+  'boxedwine.js は、画面の転送の 1 か所だけを変更しています。boxedwine.wasm は変更していません。',
   '',
   '--- 吉里吉里モード（runtime/krkr/） ---',
   '',
