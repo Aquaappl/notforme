@@ -246,11 +246,28 @@ test('吉里吉里モード: 自作のデータを実際のエンジンで動か
     })
     await new Promise(resolve => setTimeout(resolve, 500))
     await idle()
-    await page.click('#play') // 音声の許可を得るため、本物のタップとして扱われる操作を使う
+    await page.eval(() => scrollTo(0, document.documentElement.scrollHeight))
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await page.screenshot('krkr-ready')
+    // 音声の許可を得るため、本物のタップとして扱われる操作を使う。ブラウザの操作部に重なって届かないことがあるので、
+    // そのときはスクリプトから押し、音は「音を再開」のタップで始める
+    await page.eval(() => document.querySelector('#play').addEventListener('click', () => { window.pressed = true }, { once: true }))
+    await page.click('#play')
+    await new Promise(resolve => setTimeout(resolve, 2000))
+    const real = await page.eval(() => {
+      const pressed = Boolean(window.pressed)
+      if (!pressed) document.querySelector('#play').click()
+      return pressed
+    })
+    t.diagnostic(`${round}: 起動ボタンのタップ ${real ? '届いた' : '届かなかったため、スクリプトから押した'}`)
     await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 120000, what: '実行画面への切り替え' })
     let sound = true
     try {
       await page.waitFor(() => ['ok', 'error'].includes(document.querySelector('#status').dataset.kind) || /判定できません/.test(document.querySelector('#status').textContent), { timeout: 60000, what: '描画の検出' })
+      if (await page.eval(() => !document.querySelector('#audioStopped').hidden)) {
+        t.diagnostic(`${round}: 音が止まった状態で始まった。「音を再開」を押す`)
+        await page.click('#resumeAudio')
+      }
       await page.waitFor(() => document.querySelector('#stageAnswer button'), { timeout: 15000, what: '音の検出' }).catch(() => { sound = false })
       await page.screenshot('krkr-' + (round === '初回' ? 'first' : 'cached'))
       const { text, kind, audio } = await page.eval(() => {

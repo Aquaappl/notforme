@@ -89,10 +89,20 @@ index 836c0f4..03cdd53 100644
  }
  //---------------------------------------------------------------------------
 diff --git a/src/core/base/sdl2/SysInitImpl.cpp b/src/core/base/sdl2/SysInitImpl.cpp
-index dca49d8..ab3df20 100644
+index dca49d8..55cc622 100644
 --- a/src/core/base/sdl2/SysInitImpl.cpp
 +++ b/src/core/base/sdl2/SysInitImpl.cpp
-@@ -1042,6 +1042,10 @@ void TVPBeforeSystemInit()
+@@ -21,6 +21,9 @@
+ #endif
+ 
+ #include "SysInitImpl.h"
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++#endif
+ #include "StorageIntf.h"
+ #include "StorageImpl.h"
+ #include "MsgIntf.h"
+@@ -1042,6 +1045,10 @@ void TVPBeforeSystemInit()
  		TVPTotalPhysMemory = darwin_physical_memory;
  #elif defined(__vita__)
  		TVPTotalPhysMemory = _newlib_heap_size_user;
@@ -103,6 +113,35 @@ index dca49d8..ab3df20 100644
  #else
  		TVPTotalPhysMemory = SDL_GetSystemRAM() * 1024 * 1024;
  #endif
+@@ -1656,13 +1663,8 @@ void TVPAfterSystemUninit()
+ 
+ //---------------------------------------------------------------------------
+ bool TVPTerminated = false;
+-#ifdef __EMSCRIPTEN__
+-bool TVPTerminateOnWindowClose = false;
+-bool TVPTerminateOnNoWindowStartup = false;
+-#else
+ bool TVPTerminateOnWindowClose = true;
+ bool TVPTerminateOnNoWindowStartup = true;
+-#endif
+ int TVPTerminateCode = 0;
+ //---------------------------------------------------------------------------
+ void TVPTerminateAsync(int code)
+@@ -1682,7 +1684,14 @@ void TVPTerminateAsync(int code)
+ void TVPTerminateSync(int code)
+ {
+ 	// do synchronous temination of application (never return)
++#ifdef __EMSCRIPTEN__
++	// NOVEL 05: exit() だけでは、メインループが残っていると終了を通知せず、動き続ける。
++	// 実行画面は毎回捨てるので片付けない。エラーの後の片付けは、作品の後始末がまた失敗して異常終了に見える
++	emscripten_cancel_main_loop();
++	emscripten_force_exit(code);
++#else
+ 	TVPSystemUninit();
++#endif
+ 	exit(code);
+ }
+ //---------------------------------------------------------------------------
 diff --git a/src/core/environ/sdl2/Application.cpp b/src/core/environ/sdl2/Application.cpp
 index 73d3aee..be58f45 100644
 --- a/src/core/environ/sdl2/Application.cpp
@@ -150,8 +189,21 @@ index 73d3aee..be58f45 100644
  #endif
  	}
  	if (done && SDL_WasInit(SDL_INIT_EVENTS) != 0)
+diff --git a/src/core/msg/sdl2/MsgLoad.cpp b/src/core/msg/sdl2/MsgLoad.cpp
+index 1f53eb7..5b3de13 100644
+--- a/src/core/msg/sdl2/MsgLoad.cpp
++++ b/src/core/msg/sdl2/MsgLoad.cpp
+@@ -191,7 +191,7 @@ void TVPLoadMessage()
+ 	TVPSeparatorCR.AssignMessage(TJS_W("\n\n\n==============================================================================\n==============================================================================\n"));
+ 	TVPDefaultFontName.AssignMessage(TJS_W("DEFAULT_GUI_FONT"));
+ 	TVPCannotOpenFontFile.AssignMessage(TJS_W("Can't open font file '%1$s'"));
+-	TVPFontCannotBeUsed.AssignMessage(TJS_W("Font '%1$s' cannot be used"));
++	TVPFontCannotBeUsed.AssignMessage(TJS_W("Font '%1' cannot be used"));
+ 	TVPFontRasterizeError.AssignMessage(TJS_W("Font Rasterize error."));
+ 	TVPBitFieldsNotSupported.AssignMessage(TJS_W("BITFIELDS not supported."));
+ 	TVPCompressedBmpNotSupported.AssignMessage(TJS_W("Compressed BMP not supported."));
 diff --git a/src/core/sdl2/SDLApplication.cpp b/src/core/sdl2/SDLApplication.cpp
-index 5c16a31..11ec3d9 100644
+index 5c16a31..3f7c244 100644
 --- a/src/core/sdl2/SDLApplication.cpp
 +++ b/src/core/sdl2/SDLApplication.cpp
 @@ -39,6 +39,7 @@
@@ -171,7 +223,18 @@ index 5c16a31..11ec3d9 100644
  #endif
  
  #if defined(__IPHONEOS__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(__vita__) || defined(__SWITCH__)
-@@ -1738,6 +1739,11 @@ void TVPWindowWindow::TickBeat()
+@@ -1213,6 +1214,10 @@ void TVPWindowWindow::ShowWindowAsModal()
+ {
+ #if defined(KRKRSDL2_WINDOW_SIZE_IS_LAYER_SIZE)
+ 	TVPThrowExceptionMessage(TJS_W("Showing window as modal is not supported"));
++#elif defined(__EMSCRIPTEN__)
++	// NOVEL 05: 返事を待つ間ブラウザに処理を返せず、ページごと固まってしまう。止まる前に知らせる
++	NovelEvent("modal-unsupported");
++	TVPThrowExceptionMessage(TJS_W("Showing window as modal is not supported"));
+ #else
+ 	this->in_mode_ = true;
+ 	this->BringToFront();
+@@ -1738,6 +1743,11 @@ void TVPWindowWindow::TickBeat()
  #endif
  				}
  				SDL_RenderPresent(this->renderer);
@@ -183,7 +246,7 @@ index 5c16a31..11ec3d9 100644
  #if !defined(KRKRSDL2_ENABLE_ZOOM) && !defined(KRKRSDL2_RENDERER_FULL_UPDATES)
  				if (logical_rect.w == rect.w && logical_rect.h == rect.h)
  				{
-@@ -2936,6 +2942,7 @@ static bool process_events()
+@@ -2936,6 +2946,7 @@ static bool process_events()
  					TVPSystemControl = nullptr;
  				}
  #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
@@ -191,7 +254,7 @@ index 5c16a31..11ec3d9 100644
  				emscripten_cancel_main_loop();
  #else
  				return false;
-@@ -3159,7 +3166,9 @@ TShiftState TVP_TShiftState_From_uint32(tjs_uint32 state)
+@@ -3159,7 +3170,9 @@ TShiftState TVP_TShiftState_From_uint32(tjs_uint32 state)
  	return result;
  }
  

@@ -12,7 +12,7 @@ const MAX_SCRIPT = 4 * 1048576
 const MAX_SCAN = 16 * 1048576
 
 /** エンジンに組み込んである機能の、DLL としての名前。krkr/src/novel_web.cpp と合わせる。 */
-export const BUILTIN_PLUGINS = new Set(['kagparser.dll', 'wuvorbis.dll', 'wuopus.dll'])
+export const BUILTIN_PLUGINS = new Set(['kagparser.dll', 'wuvorbis.dll', 'wuopus.dll', 'menu.dll'])
 
 const broken = message => new NovelError('inspect', 'xp3-broken', message)
 const read = async (blob, start, length) => {

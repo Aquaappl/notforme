@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test'
 import { BROWSER, idle, openPlayer, pickAndRead, readUi } from '../support/browser.mjs'
 import { fakeExe, GiB, remove, tempDir, writeTree } from '../support/fixtures.mjs'
 import { localLog, publicLog, quit, readIssues, readStatus } from '../support/guest.mjs'
+import { writeKag3 } from '../support/kag3.mjs'
 import { demoFiles } from '../../scripts/krkr-demo.mjs'
 import { packParts, packXp3 } from '../../scripts/xp3-pack.mjs'
 
@@ -42,14 +43,16 @@ const inLog = (pattern, what) => page.waitFor(source => {
 }, { args: [pattern], what })
 
 /** 作品の画面（800×600）の位置を押す。 */
-async function tap(x, y) {
-  const at = await page.eval((x, y) => {
+const tap = (x, y) => tapIn(800, 600, x, y)
+const kagTap = (x, y) => tapIn(640, 480, x, y)
+async function tapIn(width, height, x, y) {
+  const at = await page.eval((width, height, x, y) => {
     const frame = document.querySelector('#screen iframe')
     const outer = frame.getBoundingClientRect()
     const box = frame.contentDocument.querySelector('#canvas').getBoundingClientRect()
-    const scale = Math.min(box.width / 800, box.height / 600)
-    return { x: box.left + (box.width - 800 * scale) / 2 + x * scale, y: box.top + (box.height - 600 * scale) / 2 + y * scale, left: outer.left, top: outer.top }
-  }, x, y)
+    const scale = Math.min(box.width / width, box.height / height)
+    return { x: box.left + (box.width - width * scale) / 2 + x * scale, y: box.top + (box.height - height * scale) / 2 + y * scale, left: outer.left, top: outer.top }
+  }, width, height, x, y)
   if (CHROMIUM) await page.page.mouse.click(at.left + at.x, at.top + at.y)
   else {
     await page.eval(({ x, y }) => {
@@ -211,6 +214,41 @@ test('画面が単色のままでも、失敗や終了とは言わない', async
   await new Promise(resolve => setTimeout(resolve, 1500))
   assert.equal((await readStatus(page)).kind, 'warn')
   await quit(page)
+})
+
+// Shift_JIS のスクリプト、太字、メニュー、確認の画面など、吉里吉里２の作品が共通して使う機能の確認
+test('吉里吉里２に付属する標準の KAG3 で、文章・画面の切り替え・保存・確認・分岐ができる', async () => {
+  const root = writeKag3(join(dir, 'kag3', secret), `*start|はじめ
+[image storage="background" page=fore layer=base]
+[playbgm storage="tone"]
+[backlay][image storage="background2" page=back layer=base][trans method=crossfade time=200][wt]
+[position layer=message0 page=fore left=0 top=0 width=640 height=200]
+保存の確認です。[eval exp="kag.saveBookMark(1)"][eval exp="dm('KAG saved ' + (kag.bookMarkDates[1] != ''))"][l]
+[eval exp="dm('KAG answer ' + askYesNo('続けますか？'))"]
+[cm][locate x=0 y=40][link target=*yes]選択肢[endlink][eval exp="dm('KAG choice')"][s]
+*yes|選択後
+[cm][playse storage="tone.wav"][eval exp="dm('KAG yes')"]
+[eval exp="kag.shutdown()"][s]
+`)
+  await pickAndRead(page, 'folder', root)
+  await press('engineKrkr')
+  page.dialogs.length = 0
+  await start()
+  await drawn()
+  await inLog('KAG saved 1', '文章の表示と保存')
+  await page.screenshot('krkr-kag3')
+  await new Promise(resolve => setTimeout(resolve, 500))
+  await kagTap(500, 300)
+  await inLog('KAG answer 1', '確認の画面')
+  assert.deepEqual(page.dialogs, ['続けますか？'])
+  await inLog('KAG choice', '選択肢の表示')
+  await new Promise(resolve => setTimeout(resolve, 300))
+  await kagTap(40, 60)
+  await inLog('KAG yes', '選択肢の分岐')
+  await page.waitFor(() => /作品が終了しました/.test(document.querySelector('#status').textContent), { what: '作品側からの終了' })
+  assert.deepEqual(await readIssues(page), [])
+  await page.eval(() => document.querySelector('#quit').click())
+  await page.waitFor(() => document.querySelector('#stage').hidden)
 })
 
 test('XP3 にまとめていない作品も、日本語のサブフォルダから動かせる', async () => {

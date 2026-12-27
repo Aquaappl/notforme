@@ -9,8 +9,14 @@ import { analyzePixels } from '../launch/screen-watch.js'
 
 const host = parent.novelHost
 const canvas = document.getElementById('canvas')
-addEventListener('error', event => host.fault(event.error, { message: event.message, filename: event.filename, line: event.lineno }))
-addEventListener('unhandledrejection', event => host.fault(event.reason, {}))
+addEventListener('error', event => {
+  if (event.error?.name === 'ExitStatus') event.preventDefault() // 作品の終了。onExit で知らせてある
+  else host.fault(event.error, { message: event.message, filename: event.filename, line: event.lineno })
+})
+addEventListener('unhandledrejection', event => {
+  if (event.reason?.name === 'ExitStatus') event.preventDefault()
+  else host.fault(event.reason, {})
+})
 host.attach(window)
 
 // 起動のタップで作った AudioContext を使わせる。この iframe の中で新しく作ると、再生が許可されない。
@@ -125,6 +131,7 @@ async function main() {
     onNovelEvent: (kind, text) => host.event(kind, text),
     onNovelPresent: onPresent,
     onAbort: () => host.event('abort', ''),
+    onExit: () => host.event('exit', ''),
   }).then(module => {
     window.engine = module
     return module
@@ -144,4 +151,4 @@ async function main() {
 
 /** 動作確認用。 */
 window.snapshot = () => ({ cacheBytes: cache.bytes, cacheLimit: cache.maxBytes, ...cache.stats, writtenBytes: budget.used, heapBytes: window.engine?.HEAPU8?.length ?? 0 })
-main().catch(error => host.fail('krkr', error))
+main().catch(error => { if (error?.name !== 'ExitStatus') host.fail('krkr', error) })

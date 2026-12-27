@@ -158,6 +158,7 @@ export class KrkrLauncher {
     } else if (kind === 'audio-decoded') this.#mark('decoded')
     else if (kind === 'audio-started') this.#mark('started')
     else if (kind === 'plugin-missing') this.#record('warn', 'plugin-missing', `作品が、対応していないプラグイン（${text}）を要求しました。続行できないときは、互換モードをお試しください。`)
+    else if (kind === 'modal-unsupported') this.#record('warn', 'modal-unsupported', '作品が確認の画面を開こうとしましたが、このモードでは表示できません。続行できないときは、互換モードをお試しください。')
     else if (kind === 'script-error') this.#record('error', 'script-error', `スクリプトでエラーが起きました。${text}`)
     else if (kind === 'fatal') {
       this.#record('error', 'engine-fatal', `起動できませんでした。${text}`)
@@ -166,6 +167,7 @@ export class KrkrLauncher {
       this.log.event('engine-stopped', { drawn: state.drawn }, { stage: 'wasm', level: 'error' })
       this.#fail('吉里吉里エンジンが停止しました。')
     } else if (kind === 'exit') {
+      if (state.ended) return
       state.ended = true
       this.log.event('exited', { drawn: state.drawn }, { stage: 'krkr' })
     }
