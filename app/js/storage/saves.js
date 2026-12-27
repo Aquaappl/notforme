@@ -4,6 +4,7 @@ import { SCOPE } from './scope.js'
 const NAME = `novel05-saves-${SCOPE}`
 export const MAX_FILE = 16 * 1048576
 export const MAX_TOTAL = 128 * 1048576
+export const MAX_FILES = 10000
 
 const done = request => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result)

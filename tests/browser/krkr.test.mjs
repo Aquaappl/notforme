@@ -183,9 +183,9 @@ test('保護・破損・起動スクリプトなしは、理由を示して選�
   const startup = { 'startup.tjs': 'Debug.message("x");' }
   for (const [name, data, reason] of [
     ['protected', packXp3(startup, { transform: bytes => bytes.map(byte => byte ^ 0x33) }), /保護は解除しない/],
-    ['broken', Buffer.from('これは XP3 ではありません。名前だけが同じです。'), /目次を読めません/],
+    ['broken', Buffer.from('これは XP3 ではありません。名前だけが同じです。'), /標準の形式として読めません/],
     ['no-startup', packXp3({ 'a.png': 'x' }), /startup\.tjs/],
-    ['mismatch', mismatched(startup), /目次を読めません/],
+    ['mismatch', mismatched(startup), /標準の形式として読めません/],
   ]) {
     const ui = await pickAndRead(page, 'folder', folder(name, { 'game.exe': fakeExe(), 'data.xp3': data }))
     const state = await krkrState()

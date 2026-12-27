@@ -10,17 +10,17 @@ export function keepSaves(FS, places, saves) {
   const keeper = new SaveKeeper(FS, places, saves)
   saves.onRestored(keeper.restore())
   keeper.start()
-  window.flushSaves = () => keeper.check(true) // 終了と、画面を離れるときに親ページが呼ぶ
+  window.flushSaves = () => keeper.flush() // 終了と、画面を離れるときに親ページが呼ぶ
 }
 
 export class SaveKeeper {
   /**
    * @param {object} FS Emscripten のファイルシステム
    * @param {{name: string, path: string, skip?: RegExp}[]} places 調べる場所。name は保存名の先頭に付ける
-   * @param {{files: {path: string, data: Uint8Array, mtime: number}[], write: (change: object) => Promise<void>, onError: (code: string, error?: Error) => void, maxFile: number, maxTotal: number}} saves
+   * @param {{files: {path: string, data: Uint8Array, mtime: number}[], write: (change: object) => Promise<void>, onError: (code: string, error?: Error) => void, onRecovered: () => void, maxFile: number, maxTotal: number, maxFiles: number}} saves
    */
   constructor(FS, places, saves) {
-    Object.assign(this, { FS, places, saves, known: new Map(), pending: new Map(), stored: new Map(), warned: new Set() })
+    Object.assign(this, { FS, places, saves, known: new Map(), pending: new Map(), stored: new Map(), lost: new Map(), warned: new Set(), writing: null, unsaved: '' })
   }
 
   #full(name) {
@@ -36,6 +36,7 @@ export class SaveKeeper {
     const { FS } = this
     let count = 0
     for (const { path: name, data, mtime } of this.saves.files) {
+      this.lost.set(name, data.length) // 戻せなくても、保存先には残っている。上限の計算に含める
       const path = this.#full(name)
       if (!path) continue
       try {
@@ -43,6 +44,7 @@ export class SaveKeeper {
         FS.writeFile(path, data)
         FS.utime(path, mtime, mtime)
         this.stored.set(name, data.length)
+        this.lost.delete(name)
         count++
       } catch (error) {
         this.#warn('save-restore', error)
@@ -91,8 +93,13 @@ export class SaveKeeper {
     return found
   }
 
-  /** @param {boolean} now 終了のときなど、落ち着くのを待たずに保存する */
+  /**
+   * 変わったものを保存する。書き込みは 1 つずつ行い、前のものが終わるまでは次を始めない。
+   * @param {boolean} now 終了のときなど、落ち着くのを待たずに保存する
+   * @returns {Promise<void>} 書き込みに失敗したら reject する
+   */
   check(now = false) {
+    if (this.writing) return this.writing
     const found = this.#scan()
     const ready = []
     const pending = new Map()
@@ -103,32 +110,58 @@ export class SaveKeeper {
     }
     this.pending = pending
     const removed = [...this.stored.keys()].filter(name => !found.has(name))
+    const sizes = new Map([...this.lost, ...this.stored])
+    for (const name of removed) sizes.delete(name)
+    let total = [...sizes.values()].reduce((sum, size) => sum + size, 0)
     const files = []
-    let total = [...this.stored.values()].reduce((sum, size) => sum + size, 0)
+    this.unsaved = ''
     for (const [name, item] of ready) {
-      total += item.size - (this.stored.get(name) ?? 0)
-      if (item.size > this.saves.maxFile || total > this.saves.maxTotal) {
-        total -= item.size - (this.stored.get(name) ?? 0)
-        this.known.set(name, item)
+      const next = total + item.size - (sizes.get(name) ?? 0)
+      if (item.size > this.saves.maxFile || next > this.saves.maxTotal || (!sizes.has(name) && sizes.size >= this.saves.maxFiles)) {
+        // known には入れない。終了のときにも、保存できていないことを伝えるため
+        this.unsaved = 'save-too-large'
         this.#warn('save-too-large')
         continue
       }
       try {
         files.push({ path: name, data: this.FS.readFile(item.path), mtime: item.mtime })
-      } catch {
-        // 次の機会にもう一度読む
+      } catch (error) {
+        this.unsaved ||= 'save-failed' // 次の機会にもう一度読む
+        if (now) this.#warn('save-failed', error)
+        continue
       }
+      total = next
+      sizes.set(name, item.size)
     }
-    if (!files.length && !removed.length) return this.writing ?? Promise.resolve()
-    // 順番が入れ替わらないよう、前の保存が終わってから書く
-    this.writing = (this.writing ?? Promise.resolve()).then(() => this.saves.write({ files, removed })).then(() => {
+    if (!files.length && !removed.length) return Promise.resolve()
+    this.writing = this.saves.write({ files, removed }).then(() => {
       for (const { path, data } of files) {
         this.stored.set(path, data.length)
+        this.lost.delete(path)
         this.known.set(path, found.get(path))
       }
       for (const name of removed) this.stored.delete(name)
-    }, error => this.#warn('save-failed', error))
+      if (this.warned.delete('save-failed') && !this.unsaved) this.saves.onRecovered()
+    }, error => {
+      this.#warn('save-failed', error)
+      throw error
+    }).finally(() => { this.writing = null })
     return this.writing
+  }
+
+  /**
+   * 今あるものを、すべて保存し終えるまで待つ。
+   * @returns {Promise<string>} 残らず保存できたら空。できなければ理由のコード
+   */
+  async flush() {
+    // 進行中の書き込みには、その後の変更が入っていない。失敗していても、続けて全部を書き直す
+    while (this.writing) await this.writing.catch(() => {})
+    try {
+      await this.check(true)
+    } catch {
+      return 'save-failed'
+    }
+    return this.unsaved
   }
 
   stop() {
