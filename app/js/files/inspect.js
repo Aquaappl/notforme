@@ -18,7 +18,8 @@ export async function inspectFiles(files) {
     exes.push({ path, size: blob.size, role: guessRole(path), ...await inspectExe(blob) })
   }
   exes.sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.path < b.path ? -1 : 1))
-  if (!exes.length) throw new NovelError('inspect', 'no-exe', 'EXE が見つかりません。')
+  // EXE がなくても、吉里吉里のデータがあれば吉里吉里モードで試せる
+  if (!exes.length && !paths.some(path => /(\.xp3|(^|\/)startup\.tjs)$/i.test(path))) throw new NovelError('inspect', 'no-exe', 'EXE が見つかりません。')
   return {
     count: files.length,
     bytes: files.reduce((sum, file) => sum + file.blob.size, 0),

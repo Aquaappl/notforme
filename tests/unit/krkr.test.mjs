@@ -1,0 +1,84 @@
+// XP3 の診断。拡張子ではなく中身で判断し、保護や未対応を「動く」と言わない。
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { BUILTIN_PLUGINS, diagnose, extract, readIndex } from '../../app/js/krkr/xp3.js'
+import { inspectFiles } from '../../app/js/files/inspect.js'
+import { LogBook } from '../../app/js/launch/log-book.js'
+import { demoFiles } from '../../scripts/krkr-demo.mjs'
+import { packXp3, SIGNATURE } from '../../scripts/xp3-pack.mjs'
+
+const file = (path, data) => ({ path, blob: new Blob([data]) })
+const check = async (...files) => diagnose(files)
+const script = 'Plugins.link("KAGParser.dll");\nSystem.inform("");'
+
+test('標準の XP3 を読み、日本語名と中身を取り出す', async () => {
+  for (const options of [{}, { packIndex: false }, { packFiles: false }]) {
+    const blob = new Blob([packXp3({ 'startup.tjs': script, '背景/夕焼け.txt': 'あ'.repeat(5000) }, options)])
+    const index = await readIndex(blob)
+    assert.deepEqual(index.map(item => item.path), ['startup.tjs', '背景/夕焼け.txt'])
+    assert.equal(new TextDecoder().decode(await extract(blob, index[1])), 'あ'.repeat(5000))
+  }
+})
+
+test('目次の位置を後ろへつなぐ形式（吉里吉里 2.30 以降）も読む', async () => {
+  const plain = packXp3({ 'startup.tjs': script }, { base: 21 })
+  const at = plain.readBigUInt64LE(11)
+  plain.writeBigUInt64LE(0x17n, 11)
+  plain.writeUInt32LE(1, 19)
+  plain[0x17] = 0x80
+  plain.writeBigUInt64LE(0n, 0x18)
+  plain.writeBigUInt64LE(at, 0x20)
+  assert.equal((await readIndex(new Blob([plain])))[0].path, 'startup.tjs')
+})
+
+test('診断: 動かせそうなもの', async () => {
+  const demo = await check(file('data.xp3', packXp3(demoFiles())))
+  assert.deepEqual([demo.verdict, demo.project, demo.archives, demo.plugins], ['ready', 'data.xp3', 1, []])
+  const loose = await check(file('作品/data/startup.tjs', script), file('作品/data/a.ks', ''))
+  assert.deepEqual([loose.verdict, loose.project], ['ready', '作品/data/'])
+  const split = await check(file('g/voice.xp3', packXp3({ 'a.ogg': 'x' })), file('g/data.xp3', packXp3({ 'startup.tjs': script })))
+  assert.deepEqual([split.verdict, split.project, split.archives], ['ready', 'g/data.xp3', 2])
+})
+
+test('診断: 動かせないもの、確かめられないもの', async () => {
+  assert.equal(await check(file('game.exe', 'MZ'), file('data.bin', 'x')), null)
+  const verdict = async data => (await check(file('data.xp3', data))).verdict
+  assert.equal(await verdict('XP3 ではない内容をここに書いておく'), 'broken')
+  assert.equal(await verdict(Buffer.concat([SIGNATURE, Buffer.alloc(20, 0xff)])), 'broken')
+  assert.equal(await verdict(packXp3({ 'startup.tjs': script }).subarray(0, 60)), 'broken')
+  assert.equal(await verdict(packXp3({ 'image.png': 'x' })), 'no-startup')
+  // 名前や目次は標準のまま、中身だけを加工したもの。解除は試みない
+  assert.equal(await verdict(packXp3({ 'startup.tjs': script }, { transform: data => data.map(byte => byte ^ 0x5a) })), 'protected')
+  assert.equal(await verdict(packXp3({ 'startup.tjs': script }, { adler: false })), 'protected')
+})
+
+test('診断: 未対応のプラグインを、文字コードによらず見つける', async () => {
+  const text = 'Plugins.link("KAGParser.dll"); Plugins.link("extrans.dll");\nPlugins . link( \'plugin/Layer Ex.dll\' );'
+  const wide = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])
+  for (const data of [text, wide]) {
+    const found = await check(file('data.xp3', packXp3({ 'startup.tjs': 'x', 'system/Init.tjs': data })))
+    assert.deepEqual([found.verdict, found.plugins], ['needs-plugins', ['extrans.dll', 'layer ex.dll']])
+  }
+  const compiled = await check(file('data.xp3', packXp3({ 'startup.tjs': 'x', 'a.tjs': Buffer.from('TJS2100\0') })))
+  assert.deepEqual([compiled.verdict, compiled.unread], ['ready', 1])
+})
+
+test('組み込み済みとして扱うプラグインは、エンジン側の一覧と同じ', () => {
+  const source = readFileSync(new URL('../../krkr/src/novel_web.cpp', import.meta.url), 'utf8')
+  for (const name of BUILTIN_PLUGINS) assert.ok(source.includes(name), name)
+})
+
+test('EXE がなくても、吉里吉里のデータがあれば選択を受け付ける', async () => {
+  assert.deepEqual((await inspectFiles([file('data.xp3', 'x')])).exes, [])
+  await assert.rejects(inspectFiles([file('data.bin', 'x')]), { code: 'no-exe' })
+})
+
+test('エンジンの出力は、Wine の書式に似ていても公開用ログに載せない', () => {
+  const log = new LogBook()
+  log.engine('err:秘密:himitsu', 'krkr')
+  log.engine('Starting ...', 'krkr')
+  assert.match(log.localText(), /err:秘密:himitsu/)
+  assert.doesNotMatch(log.publicText(), /himitsu|秘密|Starting/)
+  assert.match(log.publicText(), /吉里吉里エンジンの実行 ［省略 \d+ 文字］/)
+})

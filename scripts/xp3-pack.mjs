@@ -39,5 +39,5 @@ export function packParts(files, { packIndex = true, packFiles = true, base = 0,
 
 export function packXp3(files, options) {
   const { header, body, index } = packParts(files, options)
-  return Buffer.concat([header, body, index])
+  return Buffer.concat([header, Buffer.alloc(options?.base ?? 0), body, index])
 }

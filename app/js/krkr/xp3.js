@@ -179,7 +179,8 @@ export async function diagnose(files) {
     try {
       const { blob, entry } = startup
       const content = await extract(blob, entry)
-      result.verdict = entry.adler === null || adler32(content) === entry.adler ? 'ready' : 'protected'
+      // チェックサムがないものは、エンジンも標準の XP3 として受け付けない
+      result.verdict = adler32(content) === entry.adler ? 'ready' : 'protected'
     } catch {
       result.verdict = 'protected'
     }

@@ -6,6 +6,8 @@ import { inspectFiles } from './files/inspect.js'
 import { dirName } from './files/paths.js'
 import { crossCheck, testKnownBytes } from './drive/selftest.js'
 import { ENGINE_REQUIREMENT, engineSupported, isWebKit } from './launch/engine-support.js'
+import { clearAssetCache } from './krkr/assets.js'
+import { KrkrLauncher } from './krkr/launcher.js'
 import { Launcher } from './launch/launcher.js'
 import { errorName, LogBook } from './launch/log-book.js'
 import { defaults, parseArgs, Profile } from './launch/profiles.js'
@@ -18,6 +20,7 @@ import { MEMORY_FALLBACK_LIMIT } from './launch/limits.js'
 import { opfsAvailable } from './storage/scope.js'
 import { prepareRuntimeImage } from './storage/runtime-image.js'
 import { followViewport } from './ui/viewport.js'
+import { KrkrPanel } from './ui/krkr-panel.js'
 import { setupLogPanel } from './ui/log-panel.js'
 import { removeRuntimeCache, sweepSessions, tryLock } from './storage/session-store.js'
 
@@ -36,6 +39,7 @@ const manifest = fetch('build.json').then(response => {
 let selection = null // {files, info, store, profile, trial}
 let task = null // 実行中の準備処理の AbortController
 let again = null // 失敗または中止した操作を、同じ内容でやり直す
+const krkr = new KrkrPanel({ log, manifest, onChange: () => renderPlay() })
 
 // ---- 表示 ----
 
@@ -81,8 +85,8 @@ function showProgress({ stage, done, total, bytes, totalBytes }) {
 }
 
 function setBusy(busy) {
-  for (const id of ['pickZip', 'pickFolder', 'trial', 'play', 'clearTemp', 'clearRuntime', 'runChecks']) $(id).disabled = busy
-  if (!busy) $('play').disabled = !$('exe').value
+  for (const id of ['pickZip', 'pickFolder', 'trial', 'krkrTrial', 'play', 'clearTemp', 'clearRuntime', 'runChecks']) $(id).disabled = busy
+  if (!busy) renderPlay()
   $('home').dataset.view = busy ? 'busy' : selection ? 'ready' : 'empty'
 }
 
@@ -112,6 +116,7 @@ async function clearSelection() {
   const { store } = selection ?? {}
   selection = null
   $('choices').hidden = true
+  krkr.clear()
   await store?.dispose()
 }
 
@@ -135,7 +140,7 @@ function openWith(kind, read) {
   }, { retry: () => openWith(kind, read) })
 }
 
-async function applySelection({ files, store = null, info: archive = null, flat = false }, { kind, trial = false }) {
+async function applySelection({ files, store = null, info: archive = null, flat = false }, { kind, trial = false, chooseKrkr = false }) {
   showProgress({ stage: 'inspect' })
   const info = await inspectFiles(files)
   const profile = trial ? null : await Profile.load(info.exes)
@@ -145,13 +150,15 @@ async function applySelection({ files, store = null, info: archive = null, flat 
     exes: info.exes.length, x86: info.exes.filter(exe => exe.runnable).length,
     ...(archive && { deflated: archive.deflatedBytes, names: archive.encoding, written: archive.writeMethod ?? 'none' }),
   }, { stage: 'inspect' })
+  const found = await krkr.inspect(files, { choose: chooseKrkr })
   renderSelection(info, archive)
   const notes = []
   if (flat) notes.push('フォルダの階層を取得できませんでした。サブフォルダのある作品は、iOS 18.4 以降に更新するか ZIP64 で選択してください。')
   if (info.caseConflicts) notes.push(`大文字と小文字だけが違う名前が ${info.caseConflicts} 件あります。Windows とは動作が異なる可能性があります。`)
   const runnable = info.exes.filter(exe => exe.runnable)
   if (profile && !profile.available) notes.push('このブラウザの設定により、起動設定を記憶できません。記憶なしで、そのまま起動できます。')
-  if (!runnable.length) notes.push('起動できる 32 ビット x86 の EXE がありません。64 ビットの作品には対応していません。')
+  const direct = found?.verdict === 'ready' || found?.verdict === 'needs-plugins'
+  if (!runnable.length && !chooseKrkr) notes.push(`起動できる 32 ビット x86 の EXE がありません。${direct ? '「実行エンジン」で吉里吉里モード（実験）を選ぶと、試せます。' : '64 ビットの作品には対応していません。'}`)
   const reading = await checkReading(info)
   if (reading) notes.push(reading)
   if (runnable.length) notes.push(runnable.length > 1 ? '起動する EXE を選択してください。' : '起動する EXE を確認してください。')
@@ -177,7 +184,7 @@ function renderSelection(info, archive) {
   $('reportFormat').textContent = info.formats.join('、') || '不明'
   const byLabel = new Map()
   for (const { label } of info.exes) byLabel.set(label, (byLabel.get(label) ?? 0) + 1)
-  $('reportExe').textContent = [...byLabel].map(([label, count]) => `${label} ${count} 件`).join('、')
+  $('reportExe').textContent = [...byLabel].map(([label, count]) => `${label} ${count} 件`).join('、') || 'なし'
 
   const exe = $('exe')
   const { profile } = selection
@@ -216,7 +223,11 @@ function renderExe() {
   $('mode').value = mode
   if ($('mode').selectedIndex < 0) $('mode').value = defaults().mode
   $('exeNote').textContent = found ? [found.role + '（名前からの推定）', found.note].filter(Boolean).join('。') : ''
-  $('play').disabled = !path
+  renderPlay()
+}
+
+function renderPlay() {
+  $('play').disabled = Boolean(task) || !(krkr.active || $('exe').value)
 }
 
 $('exe').onchange = renderExe
@@ -291,11 +302,23 @@ $('trial').onclick = () => runTask('runtime', async signal => {
   $('choices').scrollIntoView({ block: 'start' })
 }, { retry: () => $('trial').click() })
 
+$('krkrTrial').onclick = () => runTask('runtime', async signal => {
+  await clearSelection()
+  log.event('open', { kind: 'krkr-trial' }, { stage: 'runtime' })
+  showProgress({ stage: 'runtime' })
+  const { krkr: { demo } } = await manifest
+  const response = await fetch(demo, { signal })
+  if (!response.ok) throw new Error('テスト用ファイルを取得できません（HTTP ' + response.status + '）。')
+  await applySelection({ files: [{ path: 'data.xp3', blob: await response.blob() }] }, { kind: 'krkr-trial', trial: true, chooseKrkr: true })
+  showMessage('ok', '吉里吉里モードの動作テストです。起動すると、絵と日本語の文章が出て、音が鳴ります。画面をタップすると進みます。')
+  $('choices').scrollIntoView({ block: 'start' })
+}, { retry: () => $('krkrTrial').click() })
+
 // ---- 起動 ----
 
 const guest = new GuestInput(() => $('frame').querySelector('iframe'))
 const sender = new TextSender(guest)
-const launcher = new Launcher($('frame'), {
+const parts = {
   log,
   input: guest,
   sender,
@@ -304,8 +327,13 @@ const launcher = new Launcher($('frame'), {
     showStatus(kind)
     renderIssues(issues)
     trackPad.draw() // 作品が画面の大きさを変えることがある
+    if (launcher === krkrLauncher) krkr.progress()
   },
-})
+}
+const winLauncher = new Launcher($('frame'), parts)
+const krkrLauncher = new KrkrLauncher($('frame'), { ...parts, onAudio: state => krkr.audioState(state) })
+let launcher = winLauncher // 実行中、または最後に使ったもの
+krkr.bind(krkrLauncher)
 
 const STATUS_MARKS = { ok: '✓', warn: '⚠', error: '✕' }
 const QUIET_AFTER = 8000
@@ -387,7 +415,34 @@ $('closeIssues').onclick = () => {
   guest.focus()
 }
 
-const play = () => runTask('launch', async signal => {
+function enterStage() {
+  $('home').hidden = true
+  $('stage').hidden = false
+  scrollTo(0, 0)
+  guest.focus()
+}
+
+/** 吉里吉里モード。Wine の実行環境は取得しない。音声の許可を得るため、最初の await より前に tap() を呼ぶ。 */
+const playKrkr = () => runTask('launch', async signal => {
+  krkrLauncher.tap()
+  try {
+    if (!engineSupported()) throw new NovelError('launch', 'engine-unsupported', 'このブラウザでは、吉里吉里エンジンを動かせません。', { hint: ENGINE_REQUIREMENT })
+    showProgress({ stage: 'runtime' })
+    const assets = await krkr.load()
+    signal.throwIfAborted()
+    launcher = krkrLauncher
+    await krkrLauncher.start({ files: selection.files, project: krkr.found.project, assets })
+  } catch (error) {
+    krkrLauncher.audio.close()
+    throw error
+  }
+  log.event('launch', { engine: 'krkr' }, { stage: 'launch' })
+  $('openComposer').hidden = true
+  enterStage()
+  krkr.begin()
+}, { retry: play })
+
+const playWindows = () => runTask('launch', async signal => {
   const program = $('exe').value
   if (!program || !selection) return
   if (!engineSupported()) {
@@ -422,6 +477,7 @@ const play = () => runTask('launch', async signal => {
   }
   signal.throwIfAborted()
 
+  launcher = winLauncher
   await launcher.start({
     files: selection.files,
     program,
@@ -434,11 +490,14 @@ const play = () => runTask('launch', async signal => {
     inputHelper,
   }, warnings)
   log.event('launch', { mode: settings.mode, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
-  $('home').hidden = true
-  $('stage').hidden = false
-  scrollTo(0, 0)
-  guest.focus()
+  $('openComposer').hidden = false
+  enterStage()
 }, { retry: play })
+
+function play() {
+  if (krkr.active) playKrkr()
+  else playWindows()
+}
 $('play').onclick = play
 
 $('quit').onclick = () => {
@@ -448,10 +507,11 @@ $('quit').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen()
   setTrackPad(false)
   launcher.stop()
+  const times = launcher === krkrLauncher ? krkr.end() : ''
   $('stage').hidden = true
   composer.clear()
   $('home').hidden = false
-  showMessage(failed ? 'error' : 'ok', failed ? '作品はエラーのまま終了しました。ログで原因を確かめられます。' : '終了しました。実行中のログは「ログを開く」から見られます。', { retry: failed ? play : null })
+  showMessage(failed ? 'error' : 'ok', failed ? '作品はエラーのまま終了しました。ログで原因を確かめられます。' : `終了しました。実行中のログは「ログを開く」から見られます。${times && '\n' + times}`, { retry: failed ? play : null })
   $('messageActions').hidden = $('messageLog').hidden = false
   $('messageLog').focus({ preventScroll: true })
   $('message').scrollIntoView({ block: 'center' })
@@ -521,6 +581,8 @@ $('clearTemp').onclick = () => runTask('storage', async () => {
 
 $('clearRuntime').onclick = () => runTask('storage', async () => {
   await removeRuntimeCache()
+  await clearAssetCache()
+  krkr.forget()
   showMessage('ok', '保存した実行環境を削除しました。次回の起動時に取得し直します。')
 })
 

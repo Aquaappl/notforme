@@ -202,7 +202,7 @@ index 5c16a31..11ec3d9 100644
  const tjs_char *TVPGetDefaultFontName()
  {
 diff --git a/src/core/sound/sdl2/OpenALWaveMixer.cpp b/src/core/sound/sdl2/OpenALWaveMixer.cpp
-index c59e716..3c4de2e 100644
+index c59e716..c30fa4d 100644
 --- a/src/core/sound/sdl2/OpenALWaveMixer.cpp
 +++ b/src/core/sound/sdl2/OpenALWaveMixer.cpp
 @@ -11,7 +11,11 @@
@@ -226,15 +226,21 @@ index c59e716..3c4de2e 100644
  		_format = desired;
  		_volume = 1.0f;
  		_sourcePos[0] = 0.0f;
-@@ -129,6 +133,7 @@ public:
+@@ -129,8 +133,12 @@ public:
  
  	virtual ~tTVPSoundBuffer()
  	{
+-		alDeleteBuffers(_bufferCount, _bufferIds);
 +		TVPUnregisterAudioStream(this);
- 		alDeleteBuffers(_bufferCount, _bufferIds);
++		// NOVEL 05: 再生元に付いたままのバッファは削除できず、エラーになって残り続ける。先に外す
++		alSourceStop(_alSource);
++		alSourcei(_alSource, AL_BUFFER, 0);
  		alDeleteSources(1, &_alSource);
++		alDeleteBuffers(_bufferCount, _bufferIds);
  		delete[] _bufferIds;
-@@ -194,7 +199,12 @@ public:
+ 		delete[] _bufferIds2;
+ 		delete[] _bufferSize;
+@@ -194,7 +202,12 @@ public:
  			_bufferIdx = 0;
  		}
  		ALuint bufid = _bufferIds[_bufferIdx];
@@ -247,7 +253,7 @@ index c59e716..3c4de2e 100644
  		CheckALError("alBufferData");
  		alSourceQueueBuffers(_alSource, 1, &bufid);
  		CheckALError("alSourceQueueBuffers");
-@@ -217,6 +227,10 @@ public:
+@@ -217,6 +230,10 @@ public:
  			{
  				alSourcePlay(_alSource);
  				CheckALError("alSourcePlay");
@@ -258,7 +264,23 @@ index c59e716..3c4de2e 100644
  			}
  		}
  		else
-@@ -323,7 +337,7 @@ public:
+@@ -235,12 +252,10 @@ public:
+ 				{
+ 					alSourceStop(_alSource);
+ 					CheckALError("alSourceStop");
+-					if (_sentSamples == 0)
+-					{
+-						alSourceRewind(_alSource);
+-						alSourcei(_alSource, AL_BUFFER, 0);
+-					}
+ 				}
++				// NOVEL 05: 止めたら、送信済みのバッファも必ず外す。残っていると、次の音の前に前の音の続きが鳴る
++				alSourcei(_alSource, AL_BUFFER, 0);
++				CheckALError("alSourcei AL_BUFFER");
+ 			}
+ 		}
+ 	}
+@@ -323,7 +338,7 @@ public:
  		tTJSCriticalSectionHolder holder(_buffer_mtx);
  		ALint offset = 0;
  		ALint queued = 0;
@@ -267,7 +289,7 @@ index c59e716..3c4de2e 100644
  		alGetSourcei(_alSource, AL_BUFFERS_QUEUED, &queued);
  		int remainBuffers = queued;
  		if (!remainBuffers)
-@@ -342,9 +356,9 @@ public:
+@@ -342,9 +357,9 @@ public:
  			{
  				idx += _bufferCount;
  			}
@@ -279,7 +301,7 @@ index c59e716..3c4de2e 100644
  	}
  
  	virtual tjs_uint GetCurrentPlaySamples() override
-@@ -375,6 +389,10 @@ public:
+@@ -375,6 +390,10 @@ public:
  			alcCloseDevice(_device);
  		}
  	}
@@ -290,7 +312,7 @@ index c59e716..3c4de2e 100644
  	bool Init()
  	{
  		_device = alcOpenDevice(nullptr);
-@@ -402,6 +420,11 @@ public:
+@@ -402,6 +421,11 @@ public:
  	}
  };
  
@@ -302,3 +324,12 @@ index c59e716..3c4de2e 100644
  void tTVPSoundBuffer::CheckALError(const char *funcname)
  {
  	ALCcontext *ctx = ((tTVPAudioRenderer*)TVPAudioRenderer)->GetContext();
+@@ -414,7 +438,7 @@ void tTVPSoundBuffer::CheckALError(const char *funcname)
+ 	{
+ 		return;
+ 	}
+-	TVPAddImportantLog(ttstr(funcname) + ttstr(": OpenAL Error ") + TJSInt32ToHex(err, 0));
++	TVPAddImportantLog(ttstr(funcname) + ttstr(": OpenAL Error ") + TJSInt32ToHex(err, 4) /* 0 を渡すと、桁数の計算が終わらずスタックを壊す */);
+ }
+ #endif
+ 

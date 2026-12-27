@@ -51,7 +51,7 @@
    "path": "external/krkrz/external/freetype",
    "url": "https://github.com/krkrz/freetype.git",
    "commit": "09d514321424e5ddf30f3dc84a559efaa6c99415",
-   "license": "FTL",
+   "license": "FTL または GPL-2.0（GPL-2.0 を選択）",
    "licenseFiles": [
     "docs/LICENSE.TXT",
     "docs/FTL.TXT"

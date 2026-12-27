@@ -30,7 +30,10 @@ export class KrkrLauncher {
         }
         onAudio(state)
       },
-      onSound: () => this.#mark('sound'),
+      onSound: () => {
+        this.#mark('sound')
+        this.#show()
+      },
     })
   }
 
@@ -80,8 +83,9 @@ export class KrkrLauncher {
     this.release = null
   }
 
+  /** 利用者が異常の内容を確認した。 */
   acknowledge() {
-    this.state?.issues.acknowledge()
+    this.state.issues.acknowledge()
     this.#show()
   }
 
@@ -134,7 +138,7 @@ export class KrkrLauncher {
         log.failure(failure)
         this.#fail(`${STAGES[failure.stage]}で失敗しました。${failure.message}${failure.hint}`)
       },
-      log: text => log.engine(text),
+      log: text => log.engine(text, 'krkr'),
       event: (kind, text) => this.#event(kind, text),
     }
   }
@@ -174,8 +178,9 @@ export class KrkrLauncher {
   }
 
   #show() {
-    if (!this.state) return
-    this.onStatus({ ...this.#describe(), issues: this.state.issues.list })
+    if (!this.state || !this.release) return
+    const { issues } = this.state
+    this.onStatus({ ...this.#describe(), issues: issues.unread ? issues.list : [] })
   }
 
   #describe() {
