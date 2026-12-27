@@ -119,6 +119,7 @@ footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--line) }
 #status[data-quiet] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 #audioBar { margin: 0 8px 4px; font-size: .9rem; text-align: center }
 .answer { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center }
+#krkrSettings .answer { justify-content: flex-start }
 .answer:empty, .answer[hidden] { display: none }
 #issues { display: flex; gap: 8px; align-items: center; margin: 0 8px 4px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel) }
 #issueList { flex: 1; min-width: 0; max-height: 6em; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere }
@@ -153,13 +154,15 @@ footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--line) }
   #stage:not([data-composing]) #condition { grid-area: 1 / 1; overflow-y: auto }
   #stage:not([data-composing]) #controls { grid-area: 2 / 1; min-height: 0; overflow-y: auto }
   /* 異常が出ている間は、その内容と「確認した」の場所を先に確保する */
-  #stage:not([data-composing]):has(#issues:not([hidden])) { grid-template-rows: minmax(11rem, 1fr) minmax(0, auto) }
+  #stage:not([data-composing]):has(#issues:not([hidden]), #stageAnswer:not(:empty), #audioStopped:not([hidden])) { grid-template-rows: minmax(11rem, 1fr) minmax(0, auto) }
   #stage:not([data-composing]) #pad { grid-area: 1 / 3 / 3 / 4; display: grid; grid-template-columns: repeat(6, minmax(24px, 1fr)); align-content: end; max-width: 45vw; overflow-y: auto }
   #stage:not([data-composing]) #pad button { grid-column: span 2; padding: 2px; font-size: .8rem }
   #stage:not([data-composing]) #pad button:nth-last-child(-n+2) { grid-column: span 3 }
   #controls button { padding: 2px 4px; font-size: .8rem }
   #status { padding: 2px 6px; font-size: .8rem; text-align: left }
   #issues { flex-direction: column; align-items: stretch; margin: 0 4px 4px }
+  #audioBar { margin: 0 4px 4px; font-size: .8rem }
+  #audioBar button { padding: 2px 6px; font-size: .8rem; white-space: nowrap }
   #closeIssues { order: -1 }
   #issueList { max-height: none; font-size: .8rem }
   #composer { padding: 2px 12px }

@@ -95,6 +95,15 @@ async function connect(driver, simulator, url) {
         await sleep(interval)
       }
     },
+    /** 利用者の操作として扱われるタップ。 */
+    async click(selector) {
+      const found = await request('POST', session + '/element', { using: 'css selector', value: selector })
+      await request('POST', `${session}/element/${Object.values(found)[0]}/click`, {})
+    },
+    async reload() {
+      await request('POST', session + '/refresh', {})
+      await page.waitFor(() => window.novelReady, { what: 'main.js の読み込み' })
+    },
     async screenshot(name) {
       writeFileSync(join(RESULTS, name + '.png'), Buffer.from(await request('GET', session + '/screenshot'), 'base64'))
     },

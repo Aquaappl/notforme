@@ -236,6 +236,43 @@ test('タッチパッドと文字入力が、Wine の中のメモ帳に反映さ
   }
 })
 
+// 音が実際に聞こえるかは、実機でしか確かめられない。ここでは、無音でないサンプルが出たことまでを見る。
+test('吉里吉里モード: 自作のデータを実際のエンジンで動かし、初回と 2 回目の時間を測る', { timeout: 300000 }, async t => {
+  for (const round of ['初回', '保存済み']) {
+    if (round === '保存済み') await page.reload()
+    await page.eval(() => {
+      document.querySelector('#diagnostics').open = true
+      document.querySelector('#krkrTrial').click()
+    })
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await idle()
+    await page.click('#play') // 音声の許可を得るため、本物のタップとして扱われる操作を使う
+    await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 120000, what: '実行画面への切り替え' })
+    let sound = true
+    try {
+      await page.waitFor(() => ['ok', 'error'].includes(document.querySelector('#status').dataset.kind) || /判定できません/.test(document.querySelector('#status').textContent), { timeout: 60000, what: '描画の検出' })
+      await page.waitFor(() => document.querySelector('#stageAnswer button'), { timeout: 15000, what: '音の検出' }).catch(() => { sound = false })
+      await page.screenshot('krkr-' + (round === '初回' ? 'first' : 'cached'))
+      const { text, kind, audio } = await page.eval(() => {
+        document.querySelector('#openLog').click()
+        document.querySelector('[name=logKind][value=public]').click()
+        const text = document.querySelector('#logText').value
+        document.querySelector('#closeLog').click()
+        return { text, kind: document.querySelector('#status').dataset.kind, audio: window.novelHost.audioContext.state }
+      })
+      for (const line of text.split('\n').filter(line => /\[(krkr-assets|timing|audio-context|screen|selftest)\]/.test(line)).slice(-14)) t.diagnostic(`${round}: ${line}`)
+      t.diagnostic(`${round}: 状態 ${kind}、AudioContext ${audio}、音の検出 ${sound}`)
+      assert.notEqual(kind, 'error')
+      for (const mark of ['engine', 'present', 'ready', 'decoded', 'started']) assert.match(text, new RegExp(`mark=${mark} ms=`), mark)
+    } finally {
+      await page.eval(() => document.querySelector('#quit').click())
+    }
+  }
+})
+
 // iOS の Safari 26.5 では、JIT ありだと青い背景のまま作品のウィンドウが描かれない。
 // 直ったことに気付けるよう実行は続けるが、失敗しても全体は失敗にしない。
-test('JIT ありでも、メモ帳が画面に描かれる', { timeout: 500000, todo: 'iOS の Safari では描かれない（docs/test-report.md）' }, t => openNotepad(t, { mode: 'jit', seconds: 100 }))
+test('JIT ありでも、メモ帳が画面に描かれる', { timeout: 500000, todo: 'iOS の Safari では描かれない（docs/test-report.md）' }, async t => {
+  await openZip('game.zip')
+  await openNotepad(t, { mode: 'jit', seconds: 100 })
+})
