@@ -5,6 +5,7 @@ addEventListener('load', function () {
     if (window.novelReady) return
     var message = document.getElementById('message')
     message.hidden = false
+    document.getElementById('loading').hidden = true
     message.setAttribute('data-kind', 'error')
     message.textContent = 'このブラウザでは起動できません。iOS 18.4 / Safari 18.4 以降に更新するか、ページを再読み込みしてください。'
   }, 1500)

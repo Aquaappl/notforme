@@ -1,4 +1,5 @@
 import { NovelError, STAGES, toNovelError } from '../core/errors.js'
+import { asset } from '../core/site.js'
 import { Issues } from '../launch/issues.js'
 import { errorName } from '../launch/log-book.js'
 import { tryLock } from '../storage/session-store.js'
@@ -65,7 +66,7 @@ export class KrkrLauncher {
     this.frame = document.createElement('iframe')
     this.frame.title = '実行画面'
     this.frame.allow = 'autoplay; fullscreen; gamepad'
-    this.frame.src = 'runtime/krkr.html'
+    this.frame.src = asset('runtime/krkr.html')
     this.slot.replaceChildren(this.frame)
   }
 

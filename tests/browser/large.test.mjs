@@ -52,8 +52,8 @@ async function verifyInPage(getFiles, prefix) {
   const targets = [FIRST, SECOND].flatMap(file => probeRanges(file.size, 600001).map(range => ({ path: prefix + file.name, file, ...range })))
   // ページの CSP は eval を禁じているので、関数は文字列の段階で組み合わせる
   const check = async list => {
-    const { BlockCache, CowFile, Source, WriteBudget } = await import('./js/drive/vdrive.js')
-    const { crc32 } = await import('./js/core/crc32.js')
+    const { BlockCache, CowFile, Source, WriteBudget } = await import(window.novelBase + 'js/drive/vdrive.js')
+    const { crc32 } = await import(window.novelBase + 'js/core/crc32.js')
     const files = await getFiles()
     const cache = new BlockCache({ maxBytes: 4 * 1048576 })
     const open = new Map()
@@ -115,7 +115,7 @@ test(`合計 10 GiB 以上の無圧縮 ZIP64（${DENSE ? '実データ' : '疎�
   assert.equal(ui.selected, 'ゲーム/末尾.exe', '末尾側の EXE を認識する')
   assert.doesNotMatch(ui.size, /一時領域/, '無圧縮の項目は端末へ複製しない')
   await verifyInPage(async () => {
-    const { openZip } = await import('./js/archive/zip-open.js')
+    const { openZip } = await import(window.novelBase + 'js/archive/zip-open.js')
     return (await openZip(document.querySelector('#zipInput').files[0], { signal: new AbortController().signal })).files
   }, 'ゲーム/')
   const count = await verifyInGuest('ゲーム/')

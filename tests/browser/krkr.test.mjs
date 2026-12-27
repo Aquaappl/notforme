@@ -148,6 +148,12 @@ test('テスト音は、エンジンを起動せずに確かめられる', async
 
 const secret = 'ひみつの作品'
 const folder = (name, files) => writeTree(join(dir, name, secret), files)
+/** 目次の「格納した大きさ」だけを、元の大きさより大きくしたもの。 */
+function mismatched(files) {
+  const data = packXp3(files, { packIndex: false, packFiles: false })
+  data.writeBigUInt64LE(BigInt(16 * 1048576), data.lastIndexOf('segm') + 12 + 20)
+  return Buffer.concat([data, Buffer.alloc(16 * 1048576)])
+}
 const krkrState = () => page.eval(() => ({
   shown: !document.querySelector('#engineChoice').hidden,
   usable: !document.querySelector('#engineKrkr').disabled,
@@ -179,6 +185,7 @@ test('保護・破損・起動スクリプトなしは、理由を示して選�
     ['protected', packXp3(startup, { transform: bytes => bytes.map(byte => byte ^ 0x33) }), /保護は解除しない/],
     ['broken', Buffer.from('これは XP3 ではありません。名前だけが同じです。'), /目次を読めません/],
     ['no-startup', packXp3({ 'a.png': 'x' }), /startup\.tjs/],
+    ['mismatch', mismatched(startup), /目次を読めません/],
   ]) {
     const ui = await pickAndRead(page, 'folder', folder(name, { 'game.exe': fakeExe(), 'data.xp3': data }))
     const state = await krkrState()

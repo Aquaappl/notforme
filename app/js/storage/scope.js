@@ -1,6 +1,7 @@
+import { sitePath } from '../core/site.js'
+
 // 同じオリジン（*.github.io）を別の公開ページと共有するため、保存名に公開パスを含める。
-const base = new URL('../../', import.meta.url).pathname
-export const SCOPE = base.split('/').filter(Boolean).join('-') || 'root'
+export const SCOPE = sitePath().split('/').filter(Boolean).join('-') || 'root'
 export const ROOT_DIR = `novel04-${SCOPE}`
 export const LEGACY_FILE = `novel03-${SCOPE}.tmp`
 export const DATA_FILE = 'data.bin'

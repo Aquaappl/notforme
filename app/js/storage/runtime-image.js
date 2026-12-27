@@ -1,3 +1,4 @@
+import { asset } from '../core/site.js'
 import { NovelError } from '../core/errors.js'
 import { verifyReadback } from './readback.js'
 import { lockName, opfsAvailable, openDir, RUNTIME_PATH } from './scope.js'
@@ -69,7 +70,7 @@ function run(worker, message, onProgress, signal) {
 
 const download = (image, onProgress, signal) =>
   run(new Worker(new URL('./image-worker.js', import.meta.url), { type: 'module' }),
-    { type: 'download', url: new URL('../../' + image.url, import.meta.url).href, path: RUNTIME_PATH, name: image.name, size: image.size, crc: image.crc32 }, onProgress, signal)
+    { type: 'download', url: asset(image.url), path: RUNTIME_PATH, name: image.name, size: image.size, crc: image.crc32 }, onProgress, signal)
 
 const writeMarker = (name, value) =>
   run(new Worker(new URL('./marker-worker.js', import.meta.url), { type: 'module' }),

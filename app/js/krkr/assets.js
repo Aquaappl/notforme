@@ -1,7 +1,8 @@
 // 吉里吉里エンジンと書体の取得。Wine の実行環境（約 100 MB）は使わない。
 import { NovelError } from '../core/errors.js'
+import { asset, sitePath } from '../core/site.js'
 
-const CACHE_PREFIX = `novel04-krkr:${new URL('../../', import.meta.url).pathname}:`
+const CACHE_PREFIX = `novel04-krkr:${sitePath()}:`
 
 async function openCache(version) {
   try {
@@ -21,12 +22,14 @@ export async function clearAssetCache() {
   }
 }
 
-async function get(cache, url, type) {
-  const stored = await cache?.match(url).catch(() => null)
+// 保存するときの名前には版の URL を使わない。エンジンが同じなら、サイトを更新しても取り直さない
+async function get(cache, path, type) {
+  const key = sitePath() + path
+  const stored = await cache?.match(key).catch(() => null)
   if (stored) return { response: stored, cached: true }
   let response
   try {
-    response = await fetch(url)
+    response = await fetch(asset(path))
   } catch (error) {
     throw new NovelError('runtime', 'download-failed', '吉里吉里エンジンを取得できませんでした。', { hint: '通信環境を確かめて、もう一度お試しください。', cause: error })
   }
@@ -35,7 +38,7 @@ async function get(cache, url, type) {
   const typed = new Response(response.body, { headers: { 'content-type': type } })
   if (cache) {
     const copy = typed.clone()
-    cache.put(url, copy).catch(() => {}) // 容量不足など。次回また取得する
+    cache.put(key, copy).catch(() => {}) // 容量不足など。次回また取得する
   }
   return { response: typed, cached: false }
 }

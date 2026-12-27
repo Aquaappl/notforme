@@ -22,11 +22,12 @@ before(async () => {
   const site = join(dir, 'site')
   mkdirSync(join(site, 'fixtures'), { recursive: true })
   for (const name of readdirSync(join(ROOT, 'dist'))) symlinkSync(join(ROOT, 'dist', name), join(site, name))
+  const { base } = JSON.parse(readFileSync(join(ROOT, 'dist/build.json'), 'utf8'))
   big = bigDeflate(BIG)
   writeZip(join(site, 'fixtures/game.zip'), [
     { name: '作品/データ.xp3', data: big, method: 8, flags: 0x800 },
     { name: '作品/無圧縮.ks', data: Buffer.from([0xff, 0xfe, 0x42, 0x30]), flags: 0x800 },
-    ...['start.exe', 'notepad.exe'].map(name => ({ name: '作品/' + name, data: readFileSync(join(ROOT, 'dist/data/trial', name)), method: 8, flags: 0x800 })),
+    ...['start.exe', 'notepad.exe'].map(name => ({ name: '作品/' + name, data: readFileSync(join(ROOT, 'dist', base, 'data/trial', name)), method: 8, flags: 0x800 })),
   ])
   writeZip(join(site, 'fixtures/probe.zip'), [{ name: 'probe.exe', data: probeExe() }])
   server = await serve(site)
@@ -126,7 +127,7 @@ test('読み込み経路の自己診断', async t => {
 test('OPFS の書き込み方式ごとの挙動', async t => {
   // Safari の版ごとの差を記録する。どちらか一方でも正しく使えれば、製品は動く。
   const facts = await page.eval(async () => {
-    const { OpfsSink } = await import('./js/storage/opfs-sink.js').catch(error => ({ error }))
+    const { OpfsSink } = await import(window.novelBase + 'js/storage/opfs-sink.js').catch(error => ({ error }))
     const dir = await navigator.storage.getDirectory()
     const facts = { sink: typeof OpfsSink, createWritable: typeof FileSystemFileHandle.prototype.createWritable }
     if (facts.createWritable === 'function') {
@@ -149,9 +150,9 @@ test('展開後 320 MiB 以上の Deflate ZIP を開き、内容を照合する'
   t.diagnostic(ui.size)
   const ranges = [0, MiB - 100, 200 * MiB, BIG - 5000].map(offset => [offset, 5000])
   const actual = await page.eval(async list => {
-    const { SESSIONS_PATH, openDir } = await import('./js/storage/scope.js')
-    const { readBlobSync } = await import('./js/drive/blob-reader.js')
-    const { crc32 } = await import('./js/core/crc32.js')
+    const { SESSIONS_PATH, openDir } = await import(window.novelBase + 'js/storage/scope.js')
+    const { readBlobSync } = await import(window.novelBase + 'js/drive/blob-reader.js')
+    const { crc32 } = await import(window.novelBase + 'js/core/crc32.js')
     const root = await openDir(SESSIONS_PATH)
     for await (const dir of root.values()) {
       const file = await (await dir.getFileHandle('data.bin')).getFile()
