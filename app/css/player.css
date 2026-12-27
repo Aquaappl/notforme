@@ -117,6 +117,7 @@ footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--line) }
 #status[data-kind=warn] { color: var(--warn) }
 #status[data-kind=error] { color: var(--error) }
 #status[data-quiet] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#saveProblem { margin: 0 8px 4px; color: var(--warn); font-size: .9rem; text-align: center }
 #audioBar { margin: 0 8px 4px; font-size: .9rem; text-align: center }
 .answer { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center }
 #krkrSettings .answer { justify-content: flex-start }

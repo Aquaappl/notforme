@@ -107,7 +107,17 @@
       <p id="rememberNote" class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
     </details>
     </div>
-    <p class="volatile"><strong>セーブは残りません。</strong>ゲーム内の変更やセーブは、終了時にすべて消えます。元のファイルは変更しません。</p>
+    <p id="saveNote" class="volatile"></p>
+    <details id="saveTools" hidden>
+      <summary>セーブの管理</summary>
+      <p id="saveInfo" class="hint"></p>
+      <div class="row">
+        <button type="button" id="exportSaves" class="quiet">セーブを書き出す</button>
+        <button type="button" id="importSaves" class="quiet">セーブを読み込む</button>
+        <button type="button" id="clearSaves" class="quiet">セーブを消す</button>
+      </div>
+      <input hidden id="saveInput" type="file" accept=".zip,application/zip" aria-label="書き出したセーブ">
+    </details>
     <div class="launch"><button type="button" id="play">▶ 起動する</button></div>
   </section>
 
@@ -152,6 +162,7 @@
   </div>
   <div id="condition">
     <div id="status" role="status"></div>
+    <div id="saveProblem" role="alert" hidden></div>
     <div id="audioBar" hidden>
       <div id="audioStopped" class="answer" role="alert" hidden>音が止まっています。<button type="button" id="resumeAudio">音を再開</button></div>
       <div id="stageAnswer" class="answer"></div>

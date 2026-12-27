@@ -2,6 +2,7 @@
 import { NovelError } from '../core/errors.js'
 import { humanSize } from '../core/format.js'
 import { crossCheck, testKnownBytes } from '../drive/selftest.js'
+import { keepSaves } from '../drive/keeper.js'
 import { BlockCache, mountFile, Source, WriteBudget } from '../drive/vdrive.js'
 import { dirName } from '../files/paths.js'
 import { MEMORY_FALLBACK_LIMIT } from '../launch/limits.js'
@@ -142,6 +143,7 @@ async function main() {
   FS.writeFile('/fonts/default.ttf', font)
   FS.mkdirTree('/save')
   await mount(FS, launch, check)
+  keepSaves(FS, [{ name: 'game', path: GAME }, { name: 'krkr', path: '/save' }], launch.saves)
   FS.chdir(GAME)
   host.stage('krkr')
   host.event('engine-start', '')

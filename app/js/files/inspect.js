@@ -24,6 +24,8 @@ export async function inspectFiles(files) {
     count: files.length,
     bytes: files.reduce((sum, file) => sum + file.blob.size, 0),
     largest: files.reduce((a, b) => (b.blob.size > a.blob.size ? b : a)),
+    // 作品を見分ける目印。大きいほうから 2 つの名前と大きさ
+    landmarks: [...files].sort((a, b) => b.blob.size - a.blob.size || (a.path < b.path ? -1 : 1)).slice(0, 2).map(({ path, blob }) => path.split('/').pop() + '#' + blob.size),
     formats: guessFormats(paths),
     dirs: ['', ...dirs],
     caseConflicts,

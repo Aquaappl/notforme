@@ -22,6 +22,8 @@ import { opfsAvailable } from './storage/scope.js'
 import { prepareRuntimeImage } from './storage/runtime-image.js'
 import { followViewport } from './ui/viewport.js'
 import { KrkrPanel } from './ui/krkr-panel.js'
+import { SavePanel } from './ui/save-panel.js'
+import { saveBlob } from './ui/export-text.js'
 import { setupLogPanel } from './ui/log-panel.js'
 import { watchVersion } from './ui/update-notice.js'
 import { removeRuntimeCache, sweepSessions, tryLock } from './storage/session-store.js'
@@ -42,6 +44,7 @@ const manifest = fetch(asset('build.json')).then(response => {
 let selection = null // {files, info, store, profile, trial}
 let task = null // 実行中の準備処理の AbortController
 let again = null // 失敗または中止した操作を、同じ内容でやり直す
+const saves = new SavePanel({ log })
 const krkr = new KrkrPanel({ log, manifest, onChange: () => renderPlay() })
 
 // ---- 表示 ----
@@ -89,8 +92,9 @@ function showProgress({ stage, done, total, bytes, totalBytes }) {
 }
 
 function setBusy(busy) {
-  for (const id of ['pickZip', 'pickFolder', 'trial', 'krkrTrial', 'play', 'clearTemp', 'clearRuntime', 'runChecks']) $(id).disabled = busy
+  for (const id of ['pickZip', 'pickFolder', 'trial', 'krkrTrial', 'exportSaves', 'importSaves', 'clearSaves', 'play', 'clearTemp', 'clearRuntime', 'runChecks']) $(id).disabled = busy
   if (!busy) renderPlay()
+  if (!busy && selection) saves.refresh().catch(() => {}) // 件数に応じて、書き出しと削除のボタンを使えなくする
   $('home').dataset.view = busy ? 'busy' : selection ? 'ready' : 'empty'
 }
 
@@ -155,6 +159,7 @@ async function applySelection({ files, store = null, info: archive = null, flat 
     ...(archive && { deflated: archive.deflatedBytes, names: archive.encoding, written: archive.writeMethod ?? 'none' }),
   }, { stage: 'inspect' })
   const found = await krkr.inspect(files, { choose: chooseKrkr })
+  await saves.open(trial ? null : info)
   renderSelection(info, archive)
   const notes = []
   if (flat) notes.push('フォルダの階層を取得できませんでした。サブフォルダのある作品は、iOS 18.4 以降に更新するか ZIP64 で選択してください。')
@@ -370,7 +375,9 @@ addEventListener('pagehide', releaseAll)
 document.addEventListener('visibilitychange', () => {
   releaseAll()
   // 戻ったときに音の再開を試みる。ブラウザが許さなければ「音を再開」が残る
-  if (!document.hidden && !$('stage').hidden) krkrLauncher.audio.resume()
+  if ($('stage').hidden) return
+  if (document.hidden) flushSaves()
+  else krkrLauncher.audio.resume()
 })
 matchMedia('(orientation: portrait)').addEventListener('change', releaseAll)
 followViewport($('stage'), () => trackPad.draw())
@@ -441,7 +448,7 @@ const playKrkr = () => runTask('launch', async signal => {
     const assets = await krkr.load()
     signal.throwIfAborted()
     launcher = krkrLauncher
-    await krkrLauncher.start({ files: selection.files, project: krkr.found.project, assets })
+    await krkrLauncher.start({ files: selection.files, project: krkr.found.project, assets, saves: await saves.launch() })
   } catch (error) {
     krkrLauncher.audio.close()
     throw error
@@ -499,6 +506,7 @@ const playWindows = () => runTask('launch', async signal => {
     image,
     wineImage: file,
     inputHelper,
+    saves: await saves.launch(),
   }, warnings)
   log.event('launch', { mode: settings.mode, desktop: settings.desktop, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
   $('openComposer').hidden = false
@@ -511,9 +519,25 @@ function play() {
 }
 $('play').onclick = play
 
-$('quit').onclick = () => {
+/** 実行画面に残っている変更を保存する。応答がなくても、終了は止めない。 */
+async function flushSaves() {
+  try {
+    const flushed = $('frame').querySelector('iframe')?.contentWindow.flushSaves?.()
+    await Promise.race([flushed, new Promise(resolve => setTimeout(resolve, 5000))])
+  } catch (error) {
+    log.exception(error, { stage: 'storage' })
+  }
+}
+addEventListener('pagehide', flushSaves)
+
+let quitting = false
+$('quit').onclick = async () => {
+  if (quitting) return
   releaseAll() // 確認の表示中は、指を離したことが伝わらない
-  if (!confirm('実行を終了しますか？ ゲーム内の変更とセーブは消えます。')) return guest.focus()
+  if (!confirm(saves.store ? '実行を終了しますか？ 作品の中でセーブしていない進み具合は消えます。' : '実行を終了しますか？ ゲーム内の変更とセーブは消えます。')) return guest.focus()
+  quitting = true
+  await flushSaves()
+  quitting = false
   const failed = $('status').dataset.kind === 'error'
   if (document.fullscreenElement) document.exitFullscreen()
   setTrackPad(false)
@@ -522,6 +546,7 @@ $('quit').onclick = () => {
   $('stage').hidden = true
   composer.clear()
   $('home').hidden = false
+  saves.refresh().catch(() => {})
   showMessage(failed ? 'error' : 'ok', failed ? '作品はエラーのまま終了しました。ログで原因を確かめられます。' : `終了しました。実行中のログは「ログを開く」から見られます。${times && '\n' + times}`, { retry: failed ? play : null })
   $('messageActions').hidden = $('messageLog').hidden = false
   $('messageLog').focus({ preventScroll: true })
@@ -531,6 +556,32 @@ $('quit').onclick = () => {
 if (document.documentElement.requestFullscreen) {
   $('fullscreen').hidden = false
   $('fullscreen').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen())
+}
+
+// ---- セーブ ----
+
+$('exportSaves').onclick = () => runTask('storage', async () => {
+  const { blob, name } = await saves.export()
+  const result = saveBlob(blob, name)
+  showMessage(result === 'done' ? 'ok' : 'error', result === 'done' ? 'セーブを書き出しました。「ファイル」などに保存されたことを確かめてください。' : 'セーブを書き出せませんでした。')
+})
+$('importSaves').onclick = () => openPicker($('saveInput'))
+$('saveInput').onchange = event => {
+  const file = event.target.files[0]
+  if (!file || !confirm('今のセーブを、選んだファイルの内容に置き換えます。続けますか？')) return
+  runTask('storage', async () => {
+    const count = await saves.import(file)
+    await saves.refresh()
+    showMessage('ok', `セーブを ${count} 件読み込みました。次の起動から使います。`)
+  })
+}
+$('clearSaves').onclick = () => {
+  if (!confirm('この作品のセーブを、この端末から消します。元に戻せません。続けますか？')) return
+  runTask('storage', async () => {
+    await saves.store.clear()
+    await saves.refresh()
+    showMessage('ok', 'セーブを消しました。')
+  })
 }
 
 // ---- ログ ----
