@@ -108,7 +108,10 @@ export async function extract(blob, file, limit = MAX_SCRIPT) {
   const out = new Uint8Array(file.size)
   let used = 0
   for (const { packed, start, size, stored } of file.segments) {
-    if (used + size > out.length || start + stored > blob.size) throw broken('XP3 の中のファイルの範囲が正しくありません。')
+    // 圧縮していなければ、格納した大きさと元の大きさは同じ。違うまま読むと、上限を超える量をメモリに載せてしまう
+    if (used + size > out.length || start + stored > blob.size || (!packed && stored !== size)) {
+      throw new NovelError('inspect', 'xp3-range', 'XP3 の中のファイルの範囲が正しくありません。')
+    }
     const part = blob.slice(start, start + stored)
     out.set(packed ? await inflate(part, size) : new Uint8Array(await part.arrayBuffer()), used)
     used += size
@@ -181,8 +184,8 @@ export async function diagnose(files) {
       const content = await extract(blob, entry)
       // チェックサムがないものは、エンジンも標準の XP3 として受け付けない
       result.verdict = adler32(content) === entry.adler ? 'ready' : 'protected'
-    } catch {
-      result.verdict = 'protected'
+    } catch (error) {
+      result.verdict = error.code === 'xp3-range' ? 'broken' : 'protected'
     }
   } else if (loose) {
     result.project = loose.path.slice(0, -'startup.tjs'.length)

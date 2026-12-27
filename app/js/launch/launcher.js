@@ -1,4 +1,5 @@
 import { NovelError, STAGES, toNovelError } from '../core/errors.js'
+import { asset } from '../core/site.js'
 import { tryLock } from '../storage/session-store.js'
 import { Issues } from './issues.js'
 import { errorName, ESCAPES } from './log-book.js'
@@ -15,7 +16,7 @@ function runtimeUrl({ mode, japanese, image }) {
     auto: 'true',
     'wine-override': 'nomono',
   })
-  let url = `runtime/${MODES[mode] ?? MODES.jit}/boxedwine.html?${query}`
+  let url = asset(`runtime/${MODES[mode] ?? MODES.jit}/boxedwine.html`) + '?' + query
   if (japanese) {
     // Boxedwine の shell は env を引用符つきの生の形でしか受け付けない。
     url += '&overlay=ja-overlay.zip&overlayBase=../../data/&env=%22LC_ALL:ja_JP.UTF-8%22'

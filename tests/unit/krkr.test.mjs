@@ -53,6 +53,40 @@ test('診断: 動かせないもの、確かめられないもの', async () => 
   assert.equal(await verdict(packXp3({ 'startup.tjs': script }, { adler: false })), 'protected')
 })
 
+/** 一括で読んだ量を数える Blob。 */
+class Counted extends Blob {
+  static read = 0
+  slice(...range) {
+    const part = super.slice(...range)
+    part.arrayBuffer = () => {
+      Counted.read += part.size
+      return Blob.prototype.arrayBuffer.call(part)
+    }
+    return part
+  }
+}
+
+test('大きさの食い違う無圧縮の中身は、読み込む前に断る', async () => {
+  const data = packXp3({ 'startup.tjs': script }, { packIndex: false, packFiles: false })
+  const huge = 32 * 1048576
+  const segment = data.lastIndexOf('segm') + 12
+  assert.equal(data.readBigUInt64LE(segment + 12), data.readBigUInt64LE(segment + 20))
+  data.writeBigUInt64LE(BigInt(huge), segment + 20) // 格納した大きさだけを大きくする
+  const blob = new Counted([data, new Uint8Array(huge)])
+  const [entry] = await readIndex(blob)
+  Counted.read = 0
+  await assert.rejects(extract(blob, entry), { code: 'xp3-range' })
+  assert.equal(Counted.read, 0, '1 バイトも読まない')
+
+  assert.equal((await diagnose([{ path: 'data.xp3', blob }])).verdict, 'broken')
+  assert.ok(Counted.read < 10000, `診断で読んだ量 ${Counted.read}`)
+
+  // 小さいほうへ食い違う場合も同じ
+  data.writeBigUInt64LE(1n, segment + 20)
+  const small = new Blob([data])
+  await assert.rejects(extract(small, (await readIndex(small))[0]), { code: 'xp3-range' })
+})
+
 test('診断: 未対応のプラグインを、文字コードによらず見つける', async () => {
   const text = 'Plugins.link("KAGParser.dll"); Plugins.link("extrans.dll");\nPlugins . link( \'plugin/Layer Ex.dll\' );'
   const wide = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])

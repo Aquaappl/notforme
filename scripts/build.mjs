@@ -9,6 +9,7 @@ import { DEPS, fetchDep, ROOT } from './deps.mjs'
 import { japaneseOverlay } from './ja-overlay.mjs'
 import { applyPatches, HTML_PATCHES, SHELL_PATCHES } from './shell-patches.mjs'
 import { checkSite } from './check-site.mjs'
+import { versionedPage } from './versioned-page.mjs'
 import { ENGINE_DIR, engineReady, SOURCES } from './build-krkr.mjs'
 import { demoFiles } from './krkr-demo.mjs'
 import { packXp3 } from './xp3-pack.mjs'
@@ -19,13 +20,18 @@ const WINE_EXES = 'opt/wine/lib/wine/i386-windows/'
 const TRIAL = ['start.exe', 'notepad.exe']
 const EPOCH = new Date('2026-01-01T00:00:00Z')
 
+// 版ごとのフォルダ。この中のファイルは、すべて同じコミットのものになる。直下に置くのは入口とライセンスだけ
+const COMMIT = commit() || 'dev'
+const BASE = `v/${COMMIT}/`
+const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+
 function write(path, data) {
-  const target = join(DIST, path)
+  const target = join(DIST, path.startsWith('licenses/') || path === 'index.html' ? '' : BASE, path)
   mkdirSync(dirname(target), { recursive: true })
   writeFileSync(target, data)
 }
 
-const commit = () => {
+function commit() {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7)
   try {
     return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
@@ -37,7 +43,9 @@ const commit = () => {
 if (!engineReady()) throw new Error('吉里吉里エンジンがまだ作られていないか、古くなっています。先に npm run build:krkr を実行してください（Linux x86_64。手順は README）。')
 
 rmSync(DIST, { recursive: true, force: true })
-cpSync(join(ROOT, 'app'), DIST, { recursive: true })
+cpSync(join(ROOT, 'app'), join(DIST, BASE), { recursive: true })
+rmSync(join(DIST, BASE, 'index.html'))
+write('index.html', versionedPage(readFileSync(join(ROOT, 'app/index.html'), 'utf8'), BASE, COMMIT))
 
 // --- zip.js（配信用と、このスクリプト自身の ZIP 操作に使う）
 fetchDep('zipjs')
@@ -82,9 +90,9 @@ write('licenses/boxedwine/README.txt', await engine.read(`${top}/README.txt`))
 // --- 文字入力の補助プログラム（32 ビット x86 の Windows 用）
 const compiler = process.env.MINGW_CC || 'i686-w64-mingw32-gcc'
 try {
-  mkdirSync(join(DIST, 'runtime'), { recursive: true })
+  mkdirSync(join(DIST, BASE, 'runtime'), { recursive: true })
   execFileSync(compiler, ['-Os', '-s', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-nostdlib', '-ffreestanding', '-fno-asynchronous-unwind-tables', '-mconsole',
-    '-Wl,-e,_entry@0', '-Wl,--no-insert-timestamp', '-o', join(DIST, 'runtime/novel-input.exe'), join(ROOT, 'native/novel-input.c'), '-lkernel32', '-luser32'], { stdio: 'inherit' })
+    '-Wl,-e,_entry@0', '-Wl,--no-insert-timestamp', '-o', join(DIST, BASE, 'runtime/novel-input.exe'), join(ROOT, 'native/novel-input.c'), '-lkernel32', '-luser32'], { stdio: 'inherit' })
 } catch (error) {
   if (error.code !== 'ENOENT') throw error
   throw new Error(`${compiler} がありません。Ubuntu では gcc-mingw-w64-i686-win32、macOS では Homebrew の mingw-w64 を入れてください。`)
@@ -147,14 +155,16 @@ write('licenses/THIRD_PARTY.txt', [
   '',
 ].join('\n'))
 
-const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 write('build.json', JSON.stringify({
   version,
-  commit: commit(),
+  commit: COMMIT,
   wineImage: { url: 'data/' + WINE_IMAGE, name: DEPS.boxedwine.sha256.slice(0, 12) + '-wine.zip', size: image.length, crc32: crc32(image) },
   trial: TRIAL,
-  krkr: { version: digest, wasm: 'runtime/krkr/krkr.wasm', font: 'data/BIZUDGothic-Regular.ttf', fontName: 'BIZ UDGothic', demo: 'data/krkr-demo.xp3' },
+  krkr: { version: '2-' + digest, wasm: 'runtime/krkr/krkr.wasm', font: 'data/BIZUDGothic-Regular.ttf', fontName: 'BIZ UDGothic', demo: 'data/krkr-demo.xp3' },
 }, null, 2) + '\n')
+
+// 公開中の版。開いたままの画面や残っていた HTML が、新しい版に気付くために読む
+writeFileSync(join(DIST, 'build.json'), JSON.stringify({ version, commit: COMMIT, base: BASE }, null, 2) + '\n')
 
 const { files, bytes } = checkSite(DIST)
 console.log(`${DIST}: ${files} ファイル、${(bytes / 1048576).toFixed(1)} MiB`)

@@ -7,6 +7,8 @@
      wasm-unsafe-eval は WebAssembly の翻訳だけを許し、文字列からのスクリプト実行は許さない -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' blob:; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="text-scale" content="scale">
+<!-- 版。ビルド時に入れる -->
+<meta name="novel-build" content="">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
 <title>NOVEL 05 | ローカルゲーム</title>
@@ -18,6 +20,14 @@
   <header>
     <h1>NOVEL 05 <small>端末の中だけで動くノベルゲームプレイヤー</small></h1>
   </header>
+
+  <!-- 残っていた古い HTML から、もう配信していない版を読もうとすると、処理も見た目も届かない。それでも読める案内 -->
+  <p id="loading">読み込んでいます… 進まないときは、<a href="?">最新の版を開く</a></p>
+  <section id="update" class="card" hidden aria-label="更新の案内">
+    <p id="updateText" role="status"></p>
+    <button type="button" id="updateNow">更新する</button>
+    <p class="hint">更新しても変わらないときは、数分待ってからもう一度お試しください。</p>
+  </section>
 
   <section id="drop" class="drop" aria-labelledby="pickTitle">
     <h2 id="pickTitle">作品を選ぶ</h2>

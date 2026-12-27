@@ -5,6 +5,9 @@ import { test } from 'node:test'
 import { DEPS, ROOT } from '../../scripts/deps.mjs'
 import { addFontReplacements, japaneseOverlay } from '../../scripts/ja-overlay.mjs'
 import { applyPatches } from '../../scripts/shell-patches.mjs'
+import { versionedPage } from '../../scripts/versioned-page.mjs'
+import { loadedBuild, sitePath } from '../../app/js/core/site.js'
+import { compareVersions } from '../../app/js/ui/update-notice.js'
 
 const read = path => readFileSync(join(ROOT, path), 'utf8')
 
@@ -33,6 +36,25 @@ test('日本語環境のレジストリ', () => {
   assert.throws(() => addFontReplacements('x'))
   assert.throws(() => addFontReplacements(registry), /すでに/)
   assert.equal(japaneseOverlay({ userReg: 'WINE REGISTRY Version 2\n', fonts: {} })['usr/lib/locale/ja_JP.utf8.link'], 'en_US.utf8')
+})
+
+test('入口の HTML は、JS・CSS・版をすべて同じコミットへ向ける', () => {
+  const page = versionedPage(read('app/index.html'), 'v/abc1234/', 'abc1234')
+  const targets = [...page.matchAll(/(?:src|href)="([^"]+)"/g)].map(([, target]) => target).filter(target => /\.(js|css)$/.test(target))
+  assert.equal(targets.length, 3)
+  for (const target of targets) assert.match(target, /^v\/abc1234\//)
+  assert.match(page, /name="novel-build" content="abc1234"/)
+  assert.throws(() => versionedPage('<html>', 'v/x/', 'x'), /4 か所/)
+})
+
+test('版の食い違いと、保存名の安定', () => {
+  assert.equal(compareVersions({ html: 'a', loaded: 'a', latest: 'a' }), '')
+  assert.equal(compareVersions({ html: 'a', loaded: 'a', latest: '' }), '')
+  assert.equal(compareVersions({ html: 'b', loaded: 'a', latest: 'b' }), 'mixed')
+  assert.equal(compareVersions({ html: 'a', loaded: 'a', latest: 'b' }), 'outdated')
+  assert.equal(loadedBuild('/notforme/v/abc1234/'), 'abc1234')
+  assert.equal(loadedBuild('/notforme/'), '')
+  for (const path of ['/notforme/', '/notforme/v/abc1234/', '/notforme/v/def5678/']) assert.equal(sitePath(path), '/notforme/')
 })
 
 test('PR のワークフローは公開せず、公開は main だけで行う', () => {

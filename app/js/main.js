@@ -1,5 +1,6 @@
 import { isAbort, NovelError, STAGES, toNovelError } from './core/errors.js'
 import { humanSize } from './core/format.js'
+import { asset } from './core/site.js'
 import { openZip } from './archive/zip-open.js'
 import { fromDrop, fromFileList } from './files/folder.js'
 import { inspectFiles } from './files/inspect.js'
@@ -22,6 +23,7 @@ import { prepareRuntimeImage } from './storage/runtime-image.js'
 import { followViewport } from './ui/viewport.js'
 import { KrkrPanel } from './ui/krkr-panel.js'
 import { setupLogPanel } from './ui/log-panel.js'
+import { watchVersion } from './ui/update-notice.js'
 import { removeRuntimeCache, sweepSessions, tryLock } from './storage/session-store.js'
 
 const $ = id => document.getElementById(id)
@@ -30,7 +32,8 @@ const AUTO = '@auto'
 const log = new LogBook()
 addEventListener('error', event => log.exception(event.error, { filename: event.filename, line: event.lineno, message: event.message }))
 addEventListener('unhandledrejection', event => log.exception(event.reason))
-const manifest = fetch('build.json').then(response => {
+const checkVersion = watchVersion({ log })
+const manifest = fetch(asset('build.json')).then(response => {
   if (!response.ok) throw new Error('HTTP ' + response.status)
   return response.json()
 })
@@ -60,6 +63,7 @@ $('retry').onclick = () => again?.()
 
 function showError(error, stage, retry = null) {
   const failure = toNovelError(error, stage)
+  if (failure.stage === 'runtime') checkVersion() // 開いたままの間に更新され、この版のファイルがなくなったのかもしれない
   const stopped = isAbort(failure)
   log.failure(failure, stopped ? 'info' : 'error')
   if (stopped) showMessage('warn', '中止しました。', { retry })
@@ -290,7 +294,7 @@ $('trial').onclick = () => runTask('runtime', async signal => {
   showProgress({ stage: 'runtime' })
   const { trial } = await manifest
   const files = await Promise.all(trial.map(async name => {
-    const response = await fetch('data/trial/' + name, { signal })
+    const response = await fetch(asset('data/trial/' + name), { signal })
     if (!response.ok) throw new Error('テスト用ファイルを取得できません（HTTP ' + response.status + '）。')
     return { path: name, blob: await response.blob() }
   }))
@@ -307,7 +311,7 @@ $('krkrTrial').onclick = () => runTask('runtime', async signal => {
   log.event('open', { kind: 'krkr-trial' }, { stage: 'runtime' })
   showProgress({ stage: 'runtime' })
   const { krkr: { demo } } = await manifest
-  const response = await fetch(demo, { signal })
+  const response = await fetch(asset(demo), { signal })
   if (!response.ok) throw new Error('テスト用ファイルを取得できません（HTTP ' + response.status + '）。')
   await applySelection({ files: [{ path: 'data.xp3', blob: await response.blob() }] }, { kind: 'krkr-trial', trial: true, chooseKrkr: true })
   showMessage('ok', '吉里吉里モードの動作テストです。起動すると、絵と日本語の文章が出て、音が鳴ります。画面をタップすると進みます。')
@@ -470,7 +474,7 @@ const playWindows = () => runTask('launch', async signal => {
   let inputHelper = null
   if (settings.textInput) {
     try {
-      const response = await fetch('runtime/novel-input.exe', { signal })
+      const response = await fetch(asset('runtime/novel-input.exe'), { signal })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       inputHelper = await response.arrayBuffer()
     } catch (error) {
@@ -594,5 +598,10 @@ $('clearRuntime').onclick = () => runTask('storage', async () => {
 sweepSessions().catch(() => {})
 manifest.then(({ version, commit }) => {
   $('build').textContent = [version, commit].filter(Boolean).join(' · ')
-}, () => showMessage('error', '配信ファイルを読み込めません。ページを再読み込みしてください。'))
+}, () => {
+  showMessage('error', '配信ファイルを読み込めません。「更新する」が出ていれば押してください。出ていなければ、通信環境を確かめてから、ページを再読み込みしてください。')
+  checkVersion()
+})
+$('loading').hidden = true
+window.novelBase = asset('') // 動作確認用
 window.novelReady = true

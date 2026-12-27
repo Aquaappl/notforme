@@ -20,7 +20,7 @@ after(async () => {
 })
 
 const listSessions = target => target.eval(async () => {
-  const { openDir, SESSIONS_PATH } = await import('./js/storage/scope.js')
+  const { openDir, SESSIONS_PATH } = await import(window.novelBase + 'js/storage/scope.js')
   const names = []
   const root = await openDir(SESSIONS_PATH).catch(() => null)
   if (root) for await (const name of root.keys()) names.push(name)
@@ -91,7 +91,7 @@ test('選択から実行まで、ローカルの情報をどこにも送らな�
     for (const word of ['secret', secret, 'info']) assert.ok(!text.includes(word), `${text} に ${word} が含まれている`)
   }
   const paths = [...new Set(player.server.requests.map(({ path }) => path.split('?')[0].replace('/notforme/', '')))]
-  assert.ok(paths.every(path => /^(js|data|runtime)\//.test(path)), paths.join('\n'))
+  assert.ok(paths.every(path => /^v\/[\w-]+\/(js|data|runtime)\//.test(path)), paths.join('\n'))
 })
 
 test('ページと実行画面の両方で、外部への通信が遮断される', async () => {

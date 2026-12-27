@@ -34,7 +34,7 @@ const makeBig = () => {
 
 /** 端末内に残っている一時データ（セッション）の一覧と合計サイズ。 */
 const sessions = target => (target ?? page).eval(async () => {
-  const { openDir, SESSIONS_PATH } = await import('./js/storage/scope.js')
+  const { openDir, SESSIONS_PATH } = await import(window.novelBase + 'js/storage/scope.js')
   const root = await openDir(SESSIONS_PATH).catch(() => null)
   const list = []
   if (root) {
