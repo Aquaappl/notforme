@@ -1,0 +1,74 @@
+// NOVEL 05 の動作テスト。背景・日本語・タップでの進行・選択肢・音声を、エンジンの標準機能だけで確かめる。
+// シナリオは KAG の書式で、KAGParser を使って読む。
+class DemoWindow extends Window {
+	var base, message, parser, waiting = false, choices = [], x, y, bgm;
+	function DemoWindow() {
+		super.Window();
+		setInnerSize(800, 600);
+		caption = "NOVEL 05";
+		base = new Layer(this, null);
+		add(base);
+		base.setImageSize(800, 600); base.setSizeToImageSize(); base.visible = true;
+		message = new Layer(this, base);
+		add(message);
+		message.setImageSize(760, 200); message.setSizeToImageSize(); message.setPos(20, 380);
+		message.type = ltAlpha; message.visible = true; message.hitType = htMask; message.hitThreshold = 256;
+		message.font.height = 30;
+		parser = new KAGParser(); add(parser);
+		parser.loadScenario("first.ks"); parser.goToLabel("*start");
+		bgm = new WaveSoundBuffer(this); add(bgm);
+		visible = true;
+		clear();
+	}
+	function clear() { message.fillRect(0, 0, 760, 200, 0xc0102030); x = 20; y = 16; }
+	function put(ch) {
+		if (x > 700) { x = 20; y += 42; }
+		message.drawText(x, y, ch, 0xffffff);
+		x += message.font.getTextWidth(ch);
+	}
+	function step() {
+		for (;;) {
+			var tag = parser.getNextTag();
+			if (tag === void) return;
+			switch (tag.tagname) {
+			case "ch": put(tag.text); break;
+			case "r": x = 20; y += 42; break;
+			case "bg": base.loadImages(tag.storage); break;
+			case "play": bgm.open(tag.storage); bgm.looping = true; bgm.play(); break;
+			case "se": bgm.stop(); bgm.open(tag.storage); bgm.looping = false; bgm.play(); break;
+			case "p": waiting = true; Debug.message("NOVEL05 wait"); return;
+			case "link": choices.add(%[target: tag.target, top: 120 + choices.count * 90]); draw(tag.text, choices.count - 1); break;
+			case "s": Debug.message("NOVEL05 choice " + choices.count); return;
+			case "cm": clear(); break;
+			case "mark": Debug.message("NOVEL05 mark " + tag.name); break;
+			}
+		}
+	}
+	function draw(text, index) {
+		var top = choices[index].top;
+		base.fillRect(150, top, 500, 64, 0xff204060);
+		base.font.height = 30;
+		base.drawText(180, top + 16, text, 0xffffff);
+	}
+	function tap(px, py) {
+		if (choices.count) {
+			for (var i = 0; i < choices.count; i++) {
+				var top = choices[i].top;
+				if (px >= 150 && px < 650 && py >= top && py < top + 64) {
+					var target = choices[i].target;
+					choices.clear();
+					parser.goToLabel(target);
+					clear(); step();
+					return;
+				}
+			}
+			return;
+		}
+		if (waiting) { waiting = false; clear(); step(); }
+	}
+	function onMouseDown(px, py, button, shift) { super.onMouseDown(...); if (button == mbLeft) tap(px, py); }
+	function onKeyDown(key, shift) { super.onKeyDown(...); if (key == VK_RETURN || key == VK_SPACE) tap(-1, -1); }
+}
+var win = new DemoWindow();
+win.step();
+Debug.message("NOVEL05 ready");

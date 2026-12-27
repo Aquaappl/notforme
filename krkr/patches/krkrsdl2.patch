@@ -1,0 +1,304 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9503505..4c144e3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -162,7 +162,9 @@ set_source_files_properties(${KRKRSDL2OPUS_SRC} PROPERTIES INCLUDE_DIRECTORIES "
+ list(APPEND KRKRSDL2COMMON_SRC src/support/roundevenf.c)
+ 
+ if(${CMAKE_SYSTEM_NAME} STREQUAL "Emscripten")
+-list(APPEND KRKRSDL2COMMON_SRC src/plugins/kremscripten.cpp)
++# NOVEL 05: スクリプトから任意の JavaScript を実行できる kremscripten.cpp は組み込まない
++list(APPEND KRKRSDL2COMMON_SRC src/novel/novel_web.cpp src/novel/OggVorbisDecoder.cpp src/novel/KAGParser.cpp)
++list(APPEND KRKRSDL2COMMON_INCLUDES src/novel)
+ endif()
+ 
+ list(APPEND KRKRSDL2_DEFINITIONS
+@@ -170,6 +172,9 @@ list(APPEND KRKRSDL2_DEFINITIONS
+ 	TVP_OPUS_DECODER_IMPLEMENT
+ 	TVP_LOG_TO_COMMANDLINE_CONSOLE
+ 	HAVE_CONFIG_H
++	# NOVEL 05: FreeType 内蔵の zlib を使うと adler32 の記号が衝突し、
++	# リンク後の inflate が別の関数を呼んで無言で終了する
++	FT_CONFIG_OPTION_SYSTEM_ZLIB
+ 	FT2_BUILD_LIBRARY
+ 	USE_ALLOCA
+ 	OPUS_BUILD
+@@ -180,28 +185,32 @@ list(APPEND KRKRSDL2_DEFINITIONS
+ )
+ 
+ if(${CMAKE_SYSTEM_NAME} STREQUAL "Emscripten")
++# NOVEL 05: 例外は WebAssembly の命令で扱う（JavaScript を経由するより小さく速い）
+ list(APPEND KRKRSDL2_LDFLAGS
+-	-sDISABLE_EXCEPTION_CATCHING=0
++	-fwasm-exceptions
++	-sSUPPORT_LONGJMP=wasm
++	-sENVIRONMENT=web
++	-sDYNAMIC_EXECUTION=0
+ 	-sEXIT_RUNTIME=1
+ 	-sALLOW_MEMORY_GROWTH=1
++	-sMAXIMUM_MEMORY=1073741824
+ 	-sINITIAL_MEMORY=${KRKRSDL2_EMSCRIPTEN_INITIAL_MEMORY}
++	-sSTACK_SIZE=2097152
+ 	-sFORCE_FILESYSTEM=1
+ 	-sASSERTIONS=0
+ 	-sSTACK_OVERFLOW_CHECK=0
+ 	-sMODULARIZE=1
+-	-sEXPORT_NAME="instantiate_krkrsdl2_module"
+-	-sEXPORTED_RUNTIME_METHODS=['FS','IDBFS']
++	-sEXPORT_NAME=createKrkr
++	-sEXPORTED_RUNTIME_METHODS=['FS','callMain']
+ 	-sUSE_SDL=2
+-	-lidbfs.js
++	-sUSE_VORBIS=1
+ 	-lopenal
+-	--bind
+-	--no-heap-copy
+-	-fPIC
+ )
+ list(APPEND KRKRSDL2_CFLAGS
+-	-sDISABLE_EXCEPTION_CATCHING=0
++	-fwasm-exceptions
++	-sSUPPORT_LONGJMP=wasm
+ 	-sUSE_SDL=2
+-	-fPIC
++	-sUSE_VORBIS=1
+ )
+ if(CMAKE_BUILD_TYPE STREQUAL "Release")
+ list(APPEND KRKRSDL2_LDFLAGS
+diff --git a/src/core/base/sdl2/PluginImpl.cpp b/src/core/base/sdl2/PluginImpl.cpp
+index 836c0f4..03cdd53 100644
+--- a/src/core/base/sdl2/PluginImpl.cpp
++++ b/src/core/base/sdl2/PluginImpl.cpp
+@@ -16,6 +16,9 @@
+ #include "PluginImpl.h"
+ #include "StorageImpl.h"
+ #include "GraphicsLoaderImpl.h"
++#ifdef __EMSCRIPTEN__
++#include "novel_web.h"
++#endif
+ 
+ #include "MsgImpl.h"
+ #include "SysInitIntf.h"
+@@ -513,6 +516,8 @@ void TVPLoadPlugin(const ttstr & name)
+ 	}
+ 
+ 	TVPPluginVector.Vector.push_back(p);
++#elif defined(__EMSCRIPTEN__)
++	NovelLoadPlugin(name);
+ #endif
+ }
+ //---------------------------------------------------------------------------
+diff --git a/src/core/base/sdl2/SysInitImpl.cpp b/src/core/base/sdl2/SysInitImpl.cpp
+index dca49d8..ab3df20 100644
+--- a/src/core/base/sdl2/SysInitImpl.cpp
++++ b/src/core/base/sdl2/SysInitImpl.cpp
+@@ -1042,6 +1042,10 @@ void TVPBeforeSystemInit()
+ 		TVPTotalPhysMemory = darwin_physical_memory;
+ #elif defined(__vita__)
+ 		TVPTotalPhysMemory = _newlib_heap_size_user;
++#elif defined(__EMSCRIPTEN__)
++		// NOVEL 05: ブラウザは搭載メモリを教えないため 0 になり、最小構成の扱いになる。
++		// iPhone のタブが使える量を超えないよう、控えめな固定値にする
++		TVPTotalPhysMemory = 512 * 1024 * 1024;
+ #else
+ 		TVPTotalPhysMemory = SDL_GetSystemRAM() * 1024 * 1024;
+ #endif
+diff --git a/src/core/environ/sdl2/Application.cpp b/src/core/environ/sdl2/Application.cpp
+index 73d3aee..be58f45 100644
+--- a/src/core/environ/sdl2/Application.cpp
++++ b/src/core/environ/sdl2/Application.cpp
+@@ -63,6 +63,7 @@
+ #endif
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten.h>
++#include "novel_web.h"
+ #endif
+ #include <SDL.h>
+ 
+@@ -494,7 +495,13 @@ bool tTVPApplication::StartApplication( int argc, tjs_char* argv[] ) {
+ 		image_load_thread_->StartTread();
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++		NovelEvent("startup-begin");
++#endif
+ 		if(TVPProjectDirSelected) TVPInitializeStartupScript();
++#ifdef __EMSCRIPTEN__
++		NovelEvent("startup-end");
++#endif
+ 
+ #if 0
+ 		Run();
+@@ -746,7 +753,11 @@ void tTVPApplication::ShowException( const tjs_char* e ) {
+ 	std::string v_utf8;
+ 	if (TVPUtf16ToUtf8(v_utf8, v_utf16) && TVPUtf16ToUtf8(e_utf8, e_utf16))
+ 	{
++#ifdef __EMSCRIPTEN__
++		NovelEvent("fatal", e);
++#else
+ 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, v_utf8.c_str(), e_utf8.c_str(), nullptr);
++#endif
+ 	}
+ }
+ 
+@@ -784,7 +795,7 @@ void tTVPApplication::Run() {
+ 		should_sync_savedata_ = false;
+ 		syncfs_is_finished_ = false;
+ #ifdef __EMSCRIPTEN__
+-		emscripten_run_script("FS.syncfs(false, function (err) { Module._" "emscripten_syncfs_is_finished" "(); });");
++		syncfs_is_finished_ = true; // NOVEL 05: 保存先はメモリだけなので、待つものがない
+ #endif
+ 	}
+ 	if (done && SDL_WasInit(SDL_INIT_EVENTS) != 0)
+diff --git a/src/core/sdl2/SDLApplication.cpp b/src/core/sdl2/SDLApplication.cpp
+index 5c16a31..11ec3d9 100644
+--- a/src/core/sdl2/SDLApplication.cpp
++++ b/src/core/sdl2/SDLApplication.cpp
+@@ -39,6 +39,7 @@
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten.h>
+ #include <emscripten/html5.h>
++#include "novel_web.h"
+ #endif
+ 
+ #ifdef __SWITCH__
+@@ -46,7 +47,7 @@
+ #endif
+ 
+ #ifdef __EMSCRIPTEN__
+-EM_JS_DEPS(main, "$FS,$IDBFS");
++EM_JS_DEPS(main, "$FS");
+ #endif
+ 
+ #if defined(__IPHONEOS__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(__vita__) || defined(__SWITCH__)
+@@ -1738,6 +1739,11 @@ void TVPWindowWindow::TickBeat()
+ #endif
+ 				}
+ 				SDL_RenderPresent(this->renderer);
++#ifdef __EMSCRIPTEN__
++				static bool presented = false;
++				NovelEventOnce("first-present", presented);
++				NovelPresented();
++#endif
+ #if !defined(KRKRSDL2_ENABLE_ZOOM) && !defined(KRKRSDL2_RENDERER_FULL_UPDATES)
+ 				if (logical_rect.w == rect.w && logical_rect.h == rect.h)
+ 				{
+@@ -2936,6 +2942,7 @@ static bool process_events()
+ 					TVPSystemControl = nullptr;
+ 				}
+ #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++				NovelEvent("exit");
+ 				emscripten_cancel_main_loop();
+ #else
+ 				return false;
+@@ -3159,7 +3166,9 @@ TShiftState TVP_TShiftState_From_uint32(tjs_uint32 state)
+ 	return result;
+ }
+ 
++#ifndef __EMSCRIPTEN__
+ void TVPGetAllFontList(std::vector<tjs_string>& list) {}
++#endif
+ 
+ const tjs_char *TVPGetDefaultFontName()
+ {
+diff --git a/src/core/sound/sdl2/OpenALWaveMixer.cpp b/src/core/sound/sdl2/OpenALWaveMixer.cpp
+index c59e716..3c4de2e 100644
+--- a/src/core/sound/sdl2/OpenALWaveMixer.cpp
++++ b/src/core/sound/sdl2/OpenALWaveMixer.cpp
+@@ -11,7 +11,11 @@
+ #ifndef TVP_FAUDIO_IMPLEMENT
+ class tTVPAudioRenderer;
+ static tTVPAudioRenderer *TVPAudioRenderer;
++void TVPUnregisterAudioStream(class tTVPSoundBuffer *s);
+ 
++#ifdef __EMSCRIPTEN__
++#include "novel_web.h"
++#endif
+ #ifdef __APPLE__
+ #include <OpenAL/al.h>
+ #include <OpenAL/alc.h>
+@@ -53,7 +57,7 @@ public:
+ 		_frame_size = desired.BytesPerSample * desired.Channels;
+ 		_bufferIds = new ALuint[bufcount];
+ 		_bufferIds2 = new ALuint[bufcount];
+-		_bufferSize = new tjs_uint[bufcount];
++		_bufferSize = new tjs_uint[bufcount]();
+ 		_format = desired;
+ 		_volume = 1.0f;
+ 		_sourcePos[0] = 0.0f;
+@@ -129,6 +133,7 @@ public:
+ 
+ 	virtual ~tTVPSoundBuffer()
+ 	{
++		TVPUnregisterAudioStream(this);
+ 		alDeleteBuffers(_bufferCount, _bufferIds);
+ 		alDeleteSources(1, &_alSource);
+ 		delete[] _bufferIds;
+@@ -194,7 +199,12 @@ public:
+ 			_bufferIdx = 0;
+ 		}
+ 		ALuint bufid = _bufferIds[_bufferIdx];
++		_bufferSize[_bufferIdx] = len;
+ 		alBufferData(bufid, _alFormat, buf, len, _format.SamplesPerSec);
++#ifdef __EMSCRIPTEN__
++		static bool decoded = false;
++		NovelEventOnce("audio-decoded", decoded);
++#endif
+ 		CheckALError("alBufferData");
+ 		alSourceQueueBuffers(_alSource, 1, &bufid);
+ 		CheckALError("alSourceQueueBuffers");
+@@ -217,6 +227,10 @@ public:
+ 			{
+ 				alSourcePlay(_alSource);
+ 				CheckALError("alSourcePlay");
++#ifdef __EMSCRIPTEN__
++				static bool started = false;
++				NovelEventOnce("audio-started", started);
++#endif
+ 			}
+ 		}
+ 		else
+@@ -323,7 +337,7 @@ public:
+ 		tTJSCriticalSectionHolder holder(_buffer_mtx);
+ 		ALint offset = 0;
+ 		ALint queued = 0;
+-		alGetSourcei(_alSource, AL_BYTE_OFFSET, &offset);
++		alGetSourcei(_alSource, AL_SAMPLE_OFFSET, &offset);
+ 		alGetSourcei(_alSource, AL_BUFFERS_QUEUED, &queued);
+ 		int remainBuffers = queued;
+ 		if (!remainBuffers)
+@@ -342,9 +356,9 @@ public:
+ 			{
+ 				idx += _bufferCount;
+ 			}
+-			total += _bufferSize[idx];
++			total += _bufferSize[idx] / _frame_size;
+ 		}
+-		return total / _frame_size;
++		return total > 0 ? total : 0;
+ 	}
+ 
+ 	virtual tjs_uint GetCurrentPlaySamples() override
+@@ -375,6 +389,10 @@ public:
+ 			alcCloseDevice(_device);
+ 		}
+ 	}
++	void DestroyStream(tTVPSoundBuffer *s)
++	{
++		_streams.erase(s);
++	}
+ 	bool Init()
+ 	{
+ 		_device = alcOpenDevice(nullptr);
+@@ -402,6 +420,11 @@ public:
+ 	}
+ };
+ 
++void TVPUnregisterAudioStream(class tTVPSoundBuffer *s)
++{
++	if (TVPAudioRenderer) TVPAudioRenderer->DestroyStream(s);
++}
++
+ void tTVPSoundBuffer::CheckALError(const char *funcname)
+ {
+ 	ALCcontext *ctx = ((tTVPAudioRenderer*)TVPAudioRenderer)->GetContext();

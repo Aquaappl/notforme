@@ -1,0 +1,74 @@
+diff --git a/base/ScriptMgnIntf.cpp b/base/ScriptMgnIntf.cpp
+index 76ffe10..54b92d1 100644
+--- a/base/ScriptMgnIntf.cpp
++++ b/base/ScriptMgnIntf.cpp
+@@ -16,6 +16,10 @@
+ #include "tjsDebug.h"
+ #include "tjsArray.h"
+ #include "ScriptMgnIntf.h"
++#ifdef __EMSCRIPTEN__
++#include "KAGParser.h"
++#include "novel_web.h"
++#endif
+ #include "StorageIntf.h"
+ #include "DebugIntf.h"
+ #include "WindowIntf.h"
+@@ -229,6 +233,10 @@ void TVPInitScriptEngine()
+ 	REGISTER_OBJECT(VertexBinder, TVPCreateNativeClass_VertexBinder());
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++	REGISTER_OBJECT(KAGParser, TVPCreateNativeClass_KAGParser());
++#endif
++
+ 	/* WaveSoundBuffer and its filters */
+ 	iTJSDispatch2 * waveclass = NULL;
+ 	REGISTER_OBJECT( WaveSoundBuffer, ( waveclass = TVPCreateNativeClass_SoundBuffer() ) );
+@@ -828,7 +836,11 @@ void TVPShowScriptException(eTJS &e)
+ 	{
+ 		ttstr errstr = (ttstr(TVPScriptExceptionRaised) + TJS_W("\n") + e.GetMessage());
+ 		TVPAddLog(ttstr(TVPScriptExceptionRaised) + TJS_W("\n") + e.GetMessage());
++#ifdef __EMSCRIPTEN__
++		NovelEvent("script-error", errstr);
++#else
+ 		Application->MessageDlg( errstr.AsStdString(), tjs_string(), mtError, mbOK );
++#endif
+ 		TVPTerminateSync(1);
+ 	}
+ }
+@@ -844,7 +856,11 @@ void TVPShowScriptException(eTJSScriptError &e)
+ 		TVPAddLog(ttstr(TVPScriptExceptionRaised) + TJS_W("\n") + e.GetMessage());
+ 		if(e.GetTrace().GetLen() != 0)
+ 			TVPAddLog(ttstr(TJS_W("trace : ")) + e.GetTrace());
++#ifdef __EMSCRIPTEN__
++		NovelEvent("script-error", errstr);
++#else
+ 		Application->MessageDlg( errstr.AsStdString(), Application->GetTitle(), mtStop, mbOK );
++#endif
+ 
+ #ifdef TVP_ENABLE_EXECUTE_AT_EXCEPTION
+ 		const tjs_char* scriptName = e.GetBlockNoAddRef()->GetName();
+diff --git a/sound/WaveIntf.cpp b/sound/WaveIntf.cpp
+index a052504..3cec1c7 100644
+--- a/sound/WaveIntf.cpp
++++ b/sound/WaveIntf.cpp
+@@ -795,6 +795,9 @@ tTVPWaveDecoder * tTVPWDC_RIFFWave::Create(const ttstr & storagename,
+ #ifdef TVP_OPUS_DECODER_IMPLEMENT
+ extern void TVPRegisterOpusDecoderCreator();
+ #endif
++#ifdef __EMSCRIPTEN__
++extern void TVPRegisterVorbisDecoderCreator();
++#endif
+ //---------------------------------------------------------------------------
+ // tTVPWaveDecoder interface management
+ //---------------------------------------------------------------------------
+@@ -810,6 +813,9 @@ struct tTVPWaveDecoderManager
+ 		TVPRegisterWaveDecoderCreator(&RIFFWaveDecoderCreator);
+ #ifdef TVP_OPUS_DECODER_IMPLEMENT
+ 		TVPRegisterOpusDecoderCreator();
++#endif
++#ifdef __EMSCRIPTEN__
++		TVPRegisterVorbisDecoderCreator();
+ #endif
+ 	}
+ 
