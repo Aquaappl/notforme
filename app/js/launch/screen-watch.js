@@ -49,7 +49,8 @@ export class ScreenWatch {
       context.clearRect(0, 0, WIDTH, HEIGHT)
       for (const id of ['canvas', 'boxedwine-webgl-canvas-0']) {
         const canvas = document.getElementById(id)
-        if (canvas?.width && canvas.height) context.drawImage(canvas, 0, 0, WIDTH, HEIGHT)
+        // 使われていない描画面は、隠れていても真っ黒な内容を持つことがある。重ねると作品の画面が消える
+        if (canvas?.width && canvas.height && canvas.checkVisibility({ visibilityProperty: true })) context.drawImage(canvas, 0, 0, WIDTH, HEIGHT)
       }
       return analyzePixels(context.getImageData(0, 0, WIDTH, HEIGHT).data)
     } catch {

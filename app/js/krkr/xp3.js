@@ -2,6 +2,7 @@
 //
 // 拡張子では判断しない。署名と目次を読み、起動スクリプトを実際に取り出して、目次にあるチェックサムと比べる。
 // 一致しなければ独自の保護が掛かっていると見なし、解除は試みない。
+// 読み取りの失敗、チェックサムがないこと、実際の不一致は別のこととして扱う。
 import { NovelError } from '../core/errors.js'
 
 const SIGNATURE = [0x58, 0x50, 0x33, 0x0d, 0x0a, 0x20, 0x0a, 0x1a, 0x8b, 0x67, 0x01]
@@ -15,9 +16,12 @@ const MAX_SCAN = 16 * 1048576
 export const BUILTIN_PLUGINS = new Set(['kagparser.dll', 'wuvorbis.dll', 'wuopus.dll', 'menu.dll'])
 
 const broken = message => new NovelError('inspect', 'xp3-broken', message)
+/** 端末のファイルを読めなかった。中身の問題とは限らない。 */
+const unreadable = cause => new NovelError('inspect', 'xp3-unreadable', 'XP3 を読み込めませんでした。', { cause })
+const buffer = blob => blob.arrayBuffer().catch(error => { throw unreadable(error) })
 const read = async (blob, start, length) => {
   if (!(start >= 0 && length >= 0 && start + length <= blob.size)) throw broken('XP3 の目次が、ファイルの範囲を超えています。')
-  return new DataView(await blob.slice(start, start + length).arrayBuffer())
+  return new DataView(await buffer(blob.slice(start, start + length)))
 }
 const integer = (view, offset) => {
   const value = view.getBigUint64(offset, true)
@@ -40,7 +44,9 @@ async function inflate(blob, size) {
     }
   } catch (error) {
     reader.cancel().catch(() => {})
-    throw error instanceof NovelError ? error : broken('XP3 の圧縮データを展開できません。')
+    if (error instanceof NovelError) throw error
+    // 圧縮データの誤りは TypeError（Node では Z_ で始まる code）になる。それ以外は、元のファイルの読み取りの失敗
+    throw error instanceof TypeError || /^Z_/.test(error?.code) ? broken('XP3 の圧縮データを展開できません。') : unreadable(error)
   }
   if (used !== size) throw broken('展開後の大きさが、目次と違います。')
   return out
@@ -113,7 +119,7 @@ export async function extract(blob, file, limit = MAX_SCRIPT) {
       throw new NovelError('inspect', 'xp3-range', 'XP3 の中のファイルの範囲が正しくありません。')
     }
     const part = blob.slice(start, start + stored)
-    out.set(packed ? await inflate(part, size) : new Uint8Array(await part.arrayBuffer()), used)
+    out.set(packed ? await inflate(part, size) : new Uint8Array(await buffer(part)), used)
     used += size
   }
   return out
@@ -142,26 +148,59 @@ const depth = path => path.split('/').length
 const base = path => path.split('/').pop().toLowerCase()
 const isStartup = path => path.replaceAll('\\', '/').toLowerCase() === 'startup.tjs'
 
+const SAMPLES = 8
+const MAX_SAMPLE = 1048576
+
+/**
+ * 起動スクリプトだけを標準の形で置き、残りに独自の保護をかけた作品がある。
+ * 小さめのファイルを全体から少しずつ取り出し、チェックサムと比べる。
+ * 読めなかったものと、チェックサムのないものは、どちらにも数えない。保護の根拠にはならない。
+ * @returns {Promise<{files: number, same: number, wrong: number}>} files は、起動スクリプト以外の中身のあるファイルの数
+ */
+async function sample(blob, index) {
+  const others = index.filter(file => file.size > 0 && !isStartup(file.path))
+  const usable = others.filter(file => file.size <= MAX_SAMPLE && file.adler !== null)
+  const result = { files: others.length, same: 0, wrong: 0 }
+  const step = Math.max(1, Math.floor(usable.length / SAMPLES))
+  for (let i = 0, tried = 0; i < usable.length && tried < SAMPLES; i += step, tried++) {
+    try {
+      if (adler32(await extract(blob, usable[i])) === usable[i].adler) result.same++
+      else result.wrong++
+    } catch {
+      // 読み取りの失敗か、形の壊れたもの
+    }
+  }
+  return result
+}
+
+/** 保護されていると言えるだけの不一致があるか。1 件だけでは、そのファイルの破損と区別できない。 */
+const mismatched = ({ same, wrong }) => wrong >= 2 && wrong > same
+
 /**
  * @param {{path: string, blob: Blob}[]} files
- * @returns {Promise<null | {project: string, archives: number, verdict: string, plugins: string[], unread: number, video: boolean}>}
+ * @returns {Promise<null | {project: string, archives: number, verdict: string, plugins: string[], unread: number, unverified: number, video: boolean}>}
  *   吉里吉里の作品らしいものが何もなければ null。
- *   verdict: ready / needs-plugins / protected / no-startup / broken
+ *   verdict: ready / needs-plugins / protected / no-startup / broken / unreadable
+ *   unverified: 保護の有無を確かめられなかったアーカイブの数
  */
 export async function diagnose(files) {
   const named = files.filter(({ path }) => /\.xp3$/i.test(path)).sort((a, b) => depth(a.path) - depth(b.path) || (base(b.path) === 'data.xp3') - (base(a.path) === 'data.xp3'))
   const loose = files.filter(({ path }) => base(path) === 'startup.tjs').sort((a, b) => depth(a.path) - depth(b.path))[0]
   if (!named.length && !loose) return null
-  const result = { project: '', archives: 0, verdict: 'no-startup', plugins: [], unread: 0, video: false }
+  const result = { project: '', archives: 0, verdict: 'no-startup', plugins: [], unread: 0, unverified: 0, video: false }
   const scripts = [] // { read(), path }
   let damaged = 0
   let startup = null
+  let unreadableIndex = 0
+  let locked = false
+  const all = { same: 0, wrong: 0 }
   for (const { path, blob } of named) {
     let index
     try {
       index = await readIndex(blob)
-    } catch {
-      damaged++
+    } catch (error) {
+      if (error.code === 'xp3-unreadable') unreadableIndex++
+      else damaged++
       continue
     }
     if (!index) {
@@ -169,6 +208,11 @@ export async function diagnose(files) {
       continue
     }
     result.archives++
+    const checked = await sample(blob, index)
+    all.same += checked.same
+    all.wrong += checked.wrong
+    if (mismatched(checked)) locked = true
+    else if (checked.files && checked.wrong >= checked.same) result.unverified++
     result.video ||= index.some(file => /\.(wmv|mpe?g|avi|mp4)$/i.test(file.path))
     const entry = index.find(file => isStartup(file.path))
     if (entry && !startup) {
@@ -183,16 +227,20 @@ export async function diagnose(files) {
       const { blob, entry } = startup
       const content = await extract(blob, entry)
       // チェックサムがないものは、エンジンも標準の XP3 として受け付けない
-      result.verdict = adler32(content) === entry.adler ? 'ready' : 'protected'
+      result.verdict = entry.adler === null ? 'broken' : adler32(content) === entry.adler ? 'ready' : 'protected'
     } catch (error) {
-      result.verdict = error.code === 'xp3-range' ? 'broken' : 'protected'
+      result.verdict = error.code === 'xp3-unreadable' ? 'unreadable' : 'broken'
     }
   } else if (loose) {
     result.project = loose.path.slice(0, -'startup.tjs'.length)
     result.verdict = 'ready'
+  } else if (unreadableIndex) {
+    result.verdict = 'unreadable' // 起動スクリプトが、読めなかったものの中にあるかもしれない
   } else if (damaged) {
     result.verdict = result.archives ? 'no-startup' : 'broken'
   }
+  result.unverified += unreadableIndex
+  if (result.verdict === 'ready' && (locked || mismatched(all))) result.verdict = 'protected'
   if (result.verdict !== 'ready') return result
 
   if (!startup) for (const { path, blob } of files) if (/\.tjs$/i.test(path)) scripts.push({ size: blob.size, load: async () => new Uint8Array(await blob.slice(0, MAX_SCRIPT).arrayBuffer()) })

@@ -36,10 +36,12 @@ export function selectAll(field) {
 // 先頭の BOM は、iOS の「ファイル」などが日本語の文字コードを取り違えないようにするため。
 const textFile = (text, name) => new File(['\ufeff' + text], name, { type: 'text/plain;charset=utf-8' })
 
-export function saveText(text, name, { doc = document, urls = URL, later = setTimeout } = {}) {
+export const saveText = (text, name, options) => saveBlob(textFile(text, name), name, options)
+
+export function saveBlob(blob, name, { doc = document, urls = URL, later = setTimeout } = {}) {
   let url
   try {
-    url = urls.createObjectURL(textFile(text, name))
+    url = urls.createObjectURL(blob)
     const link = doc.createElement('a')
     link.href = url
     link.download = name

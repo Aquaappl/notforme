@@ -90,6 +90,13 @@
       <label class="check"><input type="checkbox" id="japanese" checked> 日本語環境で起動する（文字コード 932・日本語フォント）</label>
       <label class="check"><input type="checkbox" id="textInput" checked aria-describedby="textInputNote"> 日本語の文字入力を使う</label>
       <p id="textInputNote" class="hint">文字を受け渡す小さなプログラムを、作品と一緒に動かします。起動が数秒長くなります。作品がうまく動かないときは外してください。IME の変換中の通知や DirectInput だけで文字を読む作品には、日本語は届きません。</p>
+      <label for="desktop">画面の大きさ</label>
+      <select id="desktop" aria-describedby="desktopHint">
+        <option value="800x600">800×600（標準）</option>
+        <option value="1024x768">1024×768</option>
+        <option value="1280x720">1280×720（横長の作品向け）</option>
+      </select>
+      <p id="desktopHint" class="hint">作品が画面の隅に小さく出るときは、大きくしてください。大きいほど鮮明ですが、動きは重くなります。</p>
       <label for="mode">実行方式</label>
       <select id="mode" aria-describedby="modeHint">
         <option value="jit">高速（JIT）</option>
@@ -100,7 +107,17 @@
       <p id="rememberNote" class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
     </details>
     </div>
-    <p class="volatile"><strong>セーブは残りません。</strong>ゲーム内の変更やセーブは、終了時にすべて消えます。元のファイルは変更しません。</p>
+    <p id="saveNote" class="volatile"></p>
+    <details id="saveTools" hidden>
+      <summary>セーブの管理</summary>
+      <p id="saveInfo" class="hint"></p>
+      <div class="row">
+        <button type="button" id="exportSaves" class="quiet">セーブを書き出す</button>
+        <button type="button" id="importSaves" class="quiet">セーブを読み込む</button>
+        <button type="button" id="clearSaves" class="quiet">セーブを消す</button>
+      </div>
+      <input hidden id="saveInput" type="file" accept=".zip,application/zip" aria-label="書き出したセーブ">
+    </details>
     <div class="launch"><button type="button" id="play">▶ 起動する</button></div>
   </section>
 
@@ -145,6 +162,14 @@
   </div>
   <div id="condition">
     <div id="status" role="status"></div>
+    <div id="saveProblem" role="alert" hidden>
+      <p id="saveProblemText"></p>
+      <div id="saveChoice" class="row" hidden>
+        <button type="button" id="saveRetry">もう一度保存する</button>
+        <button type="button" id="saveDiscard" class="quiet">保存せずに終了</button>
+        <button type="button" id="saveBack" class="quiet">作品に戻る</button>
+      </div>
+    </div>
     <div id="audioBar" hidden>
       <div id="audioStopped" class="answer" role="alert" hidden>音が止まっています。<button type="button" id="resumeAudio">音を再開</button></div>
       <div id="stageAnswer" class="answer"></div>

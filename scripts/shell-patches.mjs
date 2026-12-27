@@ -1,7 +1,7 @@
 // Boxedwine 26R2 に同梱された shell / HTML / CSS への変更点。
 //
 // 置換元は一字一句の一致を要求し、ちょうど 1 か所に当たらなければビルドを失敗させる。
-// エンジン本体（boxedwine.js / boxedwine.wasm）は変更しない。
+// エンジン本体の boxedwine.wasm は変更しない。boxedwine.js は、画面の転送だけを速くする。
 
 export function applyPatches(name, text, patches) {
   for (const { find, replace } of patches) {
@@ -90,6 +90,14 @@ export const SHELL_PATCHES = [
             var element = document.getElementById('output');
             if (element) {
               element.value = (element.value + text + "\\n").slice(-32768);`,
+  },
+]
+
+export const ENGINE_PATCHES = [
+  // 1 画素を 4 回に分けて書いていたものを、1 回で書く。JIT なしでは、これだけで実行時間の数 % を占めていた。
+  {
+    find: 'for(var i=0,j=0;i<count;++i,j+=4){var pixel=softwareHeap[source+i];rgba[j]=pixel>>16&255;rgba[j+1]=pixel>>8&255;rgba[j+2]=pixel&255;rgba[j+3]=255}',
+    replace: 'var words=new Uint32Array(rgba.buffer);for(var i=0;i<count;++i){var pixel=softwareHeap[source+i];words[i]=pixel>>>16&255|pixel&65280|(pixel&255)<<16|4278190080}',
   },
 ]
 

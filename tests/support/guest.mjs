@@ -3,8 +3,23 @@ import { BROWSER, idle } from './browser.mjs'
 
 export const START_TIMEOUT = BROWSER === 'webkit' ? 240000 : 150000
 
+/** 前の試験が書いたものが戻らないようにする。saves なら、検証用 EXE 自身の出力だけを除く。 */
+const forgetSaves = (page, saves) => page.eval(async saves => {
+  const { database } = await import(window.novelBase + 'js/storage/saves.js')
+  const store = (await database()).transaction('files', 'readwrite').objectStore('files')
+  await new Promise((resolve, reject) => {
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => {
+      for (const key of keys.result) if (!saves || key[1].startsWith('game:probe-')) store.delete(key)
+    }
+    store.transaction.oncomplete = resolve
+    store.transaction.onabort = () => reject(store.transaction.error)
+  }).catch(() => {})
+}, saves).catch(() => {}) // 保存を禁止したブラウザでの試験
+
 /** 画面の操作で EXE と引数を設定し、起動する。 */
-export async function launch(page, { exe, args, workDir, mode, japanese, remember }) {
+export async function launch(page, { exe, args, workDir, mode, japanese, remember, desktop, saves = false }) {
+  await forgetSaves(page, saves)
   await page.eval(options => {
     const $ = id => document.getElementById(id)
     if (options.exe) {
@@ -13,11 +28,12 @@ export async function launch(page, { exe, args, workDir, mode, japanese, remembe
     }
     if (options.args) $('args').value = options.args.join('\n')
     if (options.workDir !== undefined) $('workDir').value = options.workDir
+    if (options.desktop) $('desktop').value = options.desktop
     if (options.mode) $('mode').value = options.mode
     if (options.japanese !== undefined) $('japanese').checked = options.japanese
     if (options.remember !== undefined) $('remember').checked = options.remember
     $('play').click()
-  }, { exe, args, workDir, mode, japanese, remember })
+  }, { exe, args, workDir, mode, japanese, remember, desktop })
   await idle(page)
   await page.waitFor(() => !document.querySelector('#stage').hidden, { what: '実行画面への切り替え' })
 }

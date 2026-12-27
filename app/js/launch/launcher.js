@@ -7,7 +7,7 @@ import { errorName, ESCAPES } from './log-book.js'
 const MODES = { jit: 'st-jit', interpreter: 'st' }
 const SLOW_AFTER = 90
 
-function runtimeUrl({ mode, japanese, image }) {
+function runtimeUrl({ mode, japanese, image, desktop }) {
   const query = new URLSearchParams({
     root: image.url.split('/').pop(),
     rootBase: '../../data/',
@@ -15,6 +15,7 @@ function runtimeUrl({ mode, japanese, image }) {
     storageKey: 'default',
     auto: 'true',
     'wine-override': 'nomono',
+    resolution: desktop,
   })
   let url = asset(`runtime/${MODES[mode] ?? MODES.jit}/boxedwine.html`) + '?' + query
   if (japanese) {

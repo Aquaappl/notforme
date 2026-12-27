@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { DEPS, ROOT } from '../../scripts/deps.mjs'
-import { addFontReplacements, japaneseOverlay } from '../../scripts/ja-overlay.mjs'
+import { addFontReplacements, disableServices, japaneseOverlay } from '../../scripts/ja-overlay.mjs'
 import { applyPatches } from '../../scripts/shell-patches.mjs'
 import { versionedPage } from '../../scripts/versioned-page.mjs'
 import { loadedBuild, sitePath } from '../../app/js/core/site.js'
@@ -29,13 +29,19 @@ test('依存物は、版を固定した HTTPS と SHA-256 を持つ', () => {
 })
 
 test('日本語環境のレジストリ', () => {
+  const block = name => `[System\\\\CurrentControlSet\\\\Services\\\\${name}] 1\n"ImagePath"="\\xe9"\n"Start"=dword:00000003\n\n`
+  const services = Buffer.from('WINE REGISTRY Version 2\n\n' + ['Eventlog', 'winebth', 'winebus', 'winehid', 'PlugPlay'].map(block).join(''), 'latin1')
+  const stopped = Buffer.from(disableServices(services)).toString('latin1')
+  assert.equal([...stopped.matchAll(/00000004/g)].length, 4)
+  assert.match(stopped, /PlugPlay\] 1\n[^[]*00000003/)
+  assert.throws(() => disableServices(Buffer.from('')), /0 件/)
   const registry = addFontReplacements('WINE REGISTRY Version 2\n\n[A] 1\n"x"="y"\n')
   assert.match(registry, /\[Software\\\\Wine\\\\Fonts\\\\Replacements\]\n/)
   assert.ok(registry.includes('"MS Gothic"="BIZ UDGothic"'))
   assert.ok(registry.includes('"\\xff2d\\xff33 \\x30b4\\x30b7\\x30c3\\x30af"="BIZ UDGothic"'))
   assert.throws(() => addFontReplacements('x'))
   assert.throws(() => addFontReplacements(registry), /すでに/)
-  assert.equal(japaneseOverlay({ userReg: 'WINE REGISTRY Version 2\n', fonts: {} })['usr/lib/locale/ja_JP.utf8.link'], 'en_US.utf8')
+  assert.equal(japaneseOverlay({ systemReg: services, userReg: 'WINE REGISTRY Version 2\n', fonts: {} })['usr/lib/locale/ja_JP.utf8.link'], 'en_US.utf8')
 })
 
 test('入口の HTML は、JS・CSS・版をすべて同じコミットへ向ける', () => {

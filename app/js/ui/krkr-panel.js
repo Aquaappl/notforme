@@ -8,9 +8,10 @@ const $ = id => document.getElementById(id)
 const VERDICTS = {
   ready: '起動スクリプトを読めました。動くかどうかは、起動して確かめます。',
   'needs-plugins': '対応していないプラグイン（DLL）を使う作品です。途中で止まるか、一部の機能が動かない可能性があります。',
-  protected: '起動スクリプトが標準の形式では読めません。独自の保護がかかっている可能性があります。保護は解除しないため、吉里吉里モードでは起動できません。',
+  protected: '作品のデータを標準の形式では読めません。独自の保護がかかっている可能性があります。保護は解除しないため、吉里吉里モードでは起動できません。',
   'no-startup': '起動スクリプト（startup.tjs）が見つかりません。吉里吉里モードでは起動できません。',
-  broken: 'XP3 の目次を読めません。独自の形式か、ファイルが壊れています。吉里吉里モードでは起動できません。',
+  broken: 'XP3 を標準の形式として読めません。独自の形式か、ファイルが壊れています。吉里吉里モードでは起動できません。',
+  unreadable: '端末から XP3 を読み込めませんでした。保護や破損とは限りません。ファイルが端末にダウンロード済みか確かめて、もう一度選んでください。',
 }
 const startable = found => found?.verdict === 'ready' || found?.verdict === 'needs-plugins'
 const seconds = ms => (ms / 1000).toFixed(2) + ' 秒'
@@ -58,7 +59,7 @@ export class KrkrPanel {
     this.found = await diagnose(files)
     const { found } = this
     if (found) {
-      this.log.event('xp3', { verdict: found.verdict, archives: found.archives, plugins: found.plugins.length, unread: found.unread, video: found.video }, { detail: found.plugins.join(', '), stage: 'inspect' })
+      this.log.event('xp3', { verdict: found.verdict, archives: found.archives, plugins: found.plugins.length, unread: found.unread, unverified: found.unverified, video: found.video }, { detail: found.plugins.join(', '), stage: 'inspect' })
       if (choose && startable(found)) {
         $('engineKrkr').checked = true
         this.#prefetch()
@@ -97,6 +98,7 @@ export class KrkrPanel {
       VERDICTS[found.verdict],
       found.plugins.length ? `見つかった未対応のプラグイン: ${found.plugins.join('、')}` : '',
       found.unread && startable(found) ? `内容を確かめられないスクリプトが ${found.unread} 件あります。` : '',
+      found.unverified && startable(found) ? `XP3 のうち ${found.unverified} 個は、独自の保護の有無を判定できませんでした（読み込めない、または確かめられるファイルが足りない）。起動して確かめてください。` : '',
       found.video && startable(found) ? '動画の再生には対応していません。' : '',
       this.active ? '' : '互換モードは、これまでどおり使えます。',
     ].filter(Boolean).join('\n')

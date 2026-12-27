@@ -4,6 +4,7 @@ import { humanSize } from '../core/format.js'
 import { dirName } from '../files/paths.js'
 import { crossCheck, testKnownBytes } from '../drive/selftest.js'
 import { BlockCache, mountFile, Source, WriteBudget } from '../drive/vdrive.js'
+import { keepSaves } from '../drive/keeper.js'
 import { HELPER_DIR } from '../input/text-sender.js'
 import { MEMORY_FALLBACK_LIMIT } from './limits.js'
 import { ScreenWatch } from './screen-watch.js'
@@ -75,6 +76,11 @@ export async function mountFiles(FS, Config) {
       await new Promise(resolve => setTimeout(resolve))
     }
   }
+  // 作品のフォルダのほか、Windows のユーザーフォルダ（ドキュメント、AppData など）に書く作品も多い
+  keepSaves(FS, [
+    { name: 'game', path: Config.d_drive },
+    { name: 'users', path: '/root/home/username/.wine/drive_c/users', skip: /[:/](Temp|INetCache|INetCookies|History|Recent|Start Menu)(\/|$)|\.lnk$/i },
+  ], host.launch.saves)
 }
 
 /** Wine の実行環境。端末内の File があれば範囲読み込みし、なければ従来どおり全体を読み込む。 */
