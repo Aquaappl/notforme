@@ -59,7 +59,7 @@ const requested = () => player.server.requests.map(({ path }) => path.replace('/
 
 test('版のフォルダがない頃のファイルが残っていても、新しい HTML は新しい処理だけを使う', async () => {
   site().dir = legacy()
-  site().pageCache = 'no-cache' // HTML だけは毎回確かめる。報告された、HTML だけが新しい状態を再現する
+  site().cache = path => (path === '.' ? 'no-cache' : 'max-age=600') // HTML だけは毎回確かめる。報告された、HTML だけが新しい状態を再現する
   await page.goto(url() + '?site')
   await page.waitFor(() => document.documentElement.dataset.old === 'ran', { what: '古い版の読み込み' })
 
@@ -98,7 +98,7 @@ test('次の版へ更新しても、前の版のファイルと混ざらない',
 
 test('古い HTML が残っていたら、新しい版を案内し、ボタンで切り替わる', async () => {
   site().dir = release('ccccccc')
-  site().pageCache = 'max-age=600'
+  site().cache = () => 'max-age=600'
   await page.goto(url() + '?stale')
   await ready()
   site().dir = release('ddddddd')
@@ -114,6 +114,56 @@ test('古い HTML が残っていたら、新しい版を案内し、ボタン�
   await new Promise(resolve => setTimeout(resolve, 1500))
   await page.waitFor(() => / ddddddd$/.test(document.querySelector('#build')?.textContent ?? ''), { what: '更新' })
   assert.equal((await shown()).update, '')
+})
+
+test('古い HTML と JS は残り、古い build.json だけが消えていても、更新して起動の準備まで進める', async () => {
+  const both = async () => {
+    for (const [id, chosen] of [['krkrTrial', '#engineKrkr'], ['trial', '#engineCompat']]) {
+      await page.eval(id => {
+        document.querySelector('#diagnostics').open = true
+        document.getElementById(id).click()
+      }, id)
+      await idle(page)
+      const state = await page.eval(chosen => ({
+        ready: !document.querySelector('#choices').hidden && document.querySelector(chosen).checked && !document.querySelector('#play').disabled,
+        kind: document.querySelector('#message').dataset.kind,
+      }), chosen)
+      assert.deepEqual(state, before ? { ready: false, kind: 'error' } : { ready: true, kind: 'ok' }, id)
+    }
+  }
+  let before = true
+  site().dir = release('1111111')
+  site().cache = path => (path === 'v/1111111/build.json' ? 'no-store' : 'max-age=600')
+  await page.goto(url() + '?half')
+  await ready()
+  site().dir = release('2222222')
+  await page.goto(url() + '?other2')
+  player.server.requests.length = 0
+  await page.goto(url() + '?half')
+  await page.waitFor(() => window.novelReady && !document.querySelector('#update').hidden, { what: '更新の案内' })
+  assert.ok(requested().includes('v/1111111/build.json') && !requested().includes('v/1111111/js/main.js'), '古い JS は残り、build.json だけを取りに行く')
+  assert.match((await shown()).update, /新しい版/)
+  await both()
+  await page.screenshot('update-without-manifest')
+
+  before = false
+  await page.eval(() => { setTimeout(() => document.querySelector('#updateNow').click(), 50) })
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  await page.waitFor(() => / 2222222$/.test(document.querySelector('#build')?.textContent ?? ''), { what: '更新' })
+  assert.equal((await shown()).update, '')
+  await both()
+})
+
+test('開いたままの間に更新され、必要なファイルがなくなったら、その場で案内する', async () => {
+  site().dir = release('3333333')
+  site().cache = () => 'no-store'
+  await page.goto(url() + '?open')
+  await ready()
+  assert.equal((await shown()).update, '')
+  site().dir = release('4444444')
+  await page.eval(() => document.querySelector('#krkrTrial').click())
+  await page.waitFor(() => !document.querySelector('#update').hidden, { what: '更新の案内' })
+  site().cache = () => 'max-age=600'
 })
 
 test('HTML と読み込んだ処理の版が違えば、案内する', async () => {

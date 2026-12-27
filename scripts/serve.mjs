@@ -9,7 +9,7 @@ export const BASE = '/notforme/'
 
 export function serve(dir, port = 0, host = '127.0.0.1') {
   const requests = []
-  const site = { dir, pageCache: 'max-age=600' } // 試験で、配信中の中身と HTML のキャッシュの条件を差し替える
+  const site = { dir, cache: () => 'max-age=600' } // 試験で、配信中の中身とキャッシュの条件を差し替える
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url, 'http://localhost')
     requests.push({ method: request.method, path: request.url, length: Number(request.headers['content-length'] || 0) })
@@ -23,7 +23,7 @@ export function serve(dir, port = 0, host = '127.0.0.1') {
     if (stat?.isDirectory()) stat = statSync(file = join(file, 'index.html'), { throwIfNoEntry: false })
     if (!stat) return fail(404)
     // GitHub Pages はヘッダーを変更できない。COOP / COEP なしで動くことを確かめるため、ここでも付けない。
-    response.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'content-length': stat.size, 'cache-control': file.endsWith('index.html') ? site.pageCache : 'max-age=600' })
+    response.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'content-length': stat.size, 'cache-control': site.cache(path) })
     if (request.method === 'HEAD') response.end()
     else createReadStream(file).pipe(response)
   })

@@ -32,6 +32,7 @@ const AUTO = '@auto'
 const log = new LogBook()
 addEventListener('error', event => log.exception(event.error, { filename: event.filename, line: event.lineno, message: event.message }))
 addEventListener('unhandledrejection', event => log.exception(event.reason))
+const checkVersion = watchVersion({ log })
 const manifest = fetch(asset('build.json')).then(response => {
   if (!response.ok) throw new Error('HTTP ' + response.status)
   return response.json()
@@ -62,6 +63,7 @@ $('retry').onclick = () => again?.()
 
 function showError(error, stage, retry = null) {
   const failure = toNovelError(error, stage)
+  if (failure.stage === 'runtime') checkVersion() // 開いたままの間に更新され、この版のファイルがなくなったのかもしれない
   const stopped = isAbort(failure)
   log.failure(failure, stopped ? 'info' : 'error')
   if (stopped) showMessage('warn', '中止しました。', { retry })
@@ -596,8 +598,10 @@ $('clearRuntime').onclick = () => runTask('storage', async () => {
 sweepSessions().catch(() => {})
 manifest.then(({ version, commit }) => {
   $('build').textContent = [version, commit].filter(Boolean).join(' · ')
-}, () => showMessage('error', '配信ファイルを読み込めません。ページを再読み込みしてください。'))
-watchVersion({ log, manifest })
+}, () => {
+  showMessage('error', '配信ファイルを読み込めません。「更新する」が出ていれば押してください。出ていなければ、通信環境を確かめてから、ページを再読み込みしてください。')
+  checkVersion()
+})
 $('loading').hidden = true
 window.novelBase = asset('') // 動作確認用
 window.novelReady = true

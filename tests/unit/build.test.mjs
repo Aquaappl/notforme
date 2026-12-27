@@ -6,7 +6,7 @@ import { DEPS, ROOT } from '../../scripts/deps.mjs'
 import { addFontReplacements, japaneseOverlay } from '../../scripts/ja-overlay.mjs'
 import { applyPatches } from '../../scripts/shell-patches.mjs'
 import { versionedPage } from '../../scripts/versioned-page.mjs'
-import { sitePath } from '../../app/js/core/site.js'
+import { loadedBuild, sitePath } from '../../app/js/core/site.js'
 import { compareVersions } from '../../app/js/ui/update-notice.js'
 
 const read = path => readFileSync(join(ROOT, path), 'utf8')
@@ -52,6 +52,8 @@ test('版の食い違いと、保存名の安定', () => {
   assert.equal(compareVersions({ html: 'a', loaded: 'a', latest: '' }), '')
   assert.equal(compareVersions({ html: 'b', loaded: 'a', latest: 'b' }), 'mixed')
   assert.equal(compareVersions({ html: 'a', loaded: 'a', latest: 'b' }), 'outdated')
+  assert.equal(loadedBuild('/notforme/v/abc1234/'), 'abc1234')
+  assert.equal(loadedBuild('/notforme/'), '')
   for (const path of ['/notforme/', '/notforme/v/abc1234/', '/notforme/v/def5678/']) assert.equal(sitePath(path), '/notforme/')
 })
 
