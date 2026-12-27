@@ -13,6 +13,12 @@
 //
 // 標準出力へは「novel-input: 」で始まる固定の文と数だけを書く。入力された文字は書かない。
 // 送信の結果には、読んだ番号を添える。一度受け取った番号は、合図が重なっても二度と入力しない。
+//   sent       すべて入力した
+//   duplicate  同じ番号で、すでにすべて入力してある
+//   no-window  送り先のウィンドウがなく、1 文字も入力していない
+//   blocked    Windows が受け付けず、1 文字も入力していない
+//   partial    途中までしか入力できなかった
+// 失敗した番号をもう一度受け取ったときは、入力せずに、前と同じ結果を返す。
 // 待機中は何も実行しない。CRT を使わず、読み込む DLL と起動時間を最小にしている。
 #include <windows.h>
 
@@ -47,6 +53,7 @@ static void text_path(wchar_t *path) {
 static void send_text(const wchar_t *path) {
     static struct { DWORD id, units; wchar_t text[MAX_UNITS]; } request;
     static DWORD last;
+    static const char *result;
     static INPUT keys[MAX_UNITS * 2];
     DWORD bytes = 0;
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
@@ -56,9 +63,9 @@ static void send_text(const wchar_t *path) {
     // 物理キーボードの Scroll Lock や、取り消した送信の合図など、送る文字がないとき
     if (bytes <= 8 || !request.units || request.units > MAX_UNITS || bytes != 8 + request.units * sizeof(wchar_t)) return;
     UINT units = request.units, count = 0;
-    if (request.id == last) { say("duplicate", request.id); return; }
+    if (request.id == last) { say(result, last); return; }
     last = request.id;
-    if (!GetForegroundWindow()) { say("no-window", request.id); return; }
+    if (!GetForegroundWindow()) { say(result = "no-window", last); return; }
     for (UINT i = 0; i < units; i++) {
         for (DWORD up = 0; up <= KEYEVENTF_KEYUP; up += KEYEVENTF_KEYUP) {
             INPUT *key = &keys[count++];
@@ -71,7 +78,8 @@ static void send_text(const wchar_t *path) {
         }
     }
     UINT sent = SendInput(count, keys, sizeof *keys);
-    say(sent == count ? "sent" : "blocked", request.id);
+    say(sent == count ? "sent" : sent ? "partial" : "blocked", last);
+    result = sent == count ? "duplicate" : sent ? "partial" : "blocked";
 }
 
 /** 作品と子プロセスがすべて終わるのを待つ。 */

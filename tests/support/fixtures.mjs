@@ -258,6 +258,15 @@ const run = (command, args) => execFileSync(command, args, { cwd: join(ROOT, 'te
 export const probeExe = () => build('probe.exe', ['probe.c'], output =>
   run(compiler(), ['-municode', '-mwindows', '-O1', '-s', '-Wno-unused', '-o', output, 'probe.c', '-lshell32', '-lgdi32']))
 
+/** 入力の失敗を起こせるようにした、文字入力の補助プログラム。本体のソースは配信するものと同じ。 */
+export const faultyInputHelper = () => build('novel-input-faults.exe', ['../../native/novel-input.c', 'input-faults.c'], output => {
+  const flags = ['-Os', '-ffreestanding', '-fno-asynchronous-unwind-tables', '-c']
+  const objects = ['novel-input.o', 'input-faults.o'].map(name => join(BUILD, name))
+  run(compiler(), [...flags, '-D_USER32_', '-DSendInput=TestSendInput', '-DGetForegroundWindow=TestGetForegroundWindow', '-o', objects[0], '../../native/novel-input.c'])
+  run(compiler(), [...flags, '-o', objects[1], 'input-faults.c'])
+  run(compiler(), ['-s', '-nostdlib', '-mconsole', '-Wl,-e,_entry@0', '-o', output, ...objects, '-lkernel32', '-luser32'])
+})
+
 // どこにも存在しない DLL の関数を呼ぶ、EXE とプラグイン DLL
 const importLibrary = () => {
   const library = join(BUILD, 'libnovel04missing.a')

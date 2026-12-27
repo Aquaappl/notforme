@@ -12,7 +12,8 @@ const RESULTS = {
   'no-window': '送り先のウィンドウがありません。作品の入力欄を選んでから、もう一度送信してください。' + KEEP,
   'no-answer': '送信できたか確かめられませんでした。作品の画面に入力されていなければ、もう一度送信してください。' + KEEP,
   'already-sent': '前回の送信で、すでに届いていました。二重に入れないよう、今回は送っていません。もう一度入れるには、もう一度送信してください。' + KEEP,
-  failed: '作品が文字を受け取りませんでした。' + KEEP,
+  partial: '途中までしか入力できませんでした。作品の画面を見て、入った文字を消してから、もう一度送信してください。' + KEEP,
+  failed: '作品が文字を受け取りませんでした。もう一度送信してください。' + KEEP,
 }
 
 /**
@@ -40,9 +41,11 @@ export function setupComposer(sender, { log, onToggle }) {
   })
 
   // 時間切れの後で、番号の一致する応答が届いた。送り直して二重に入ることを防ぐ
-  sender.onLate = text => {
-    log.event('text-sent-late', {}, { stage: 'input' })
+  sender.onLate = (text, result) => {
+    const sent = result === 'sent' || result === 'already-sent'
+    log.event('text-late-result', { result }, { stage: 'input', level: sent ? 'info' : 'warn' })
     if (field.value !== text || composing) return
+    if (!sent) return say('error', RESULTS[result])
     field.value = ''
     say('ok', '前回の文字は、遅れて届きました。作品の画面で確かめてください。')
   }

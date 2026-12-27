@@ -121,6 +121,7 @@ test('キーで打てない文字（日本語、@、"）を見分ける', () => 
   assert.deepEqual([keyFor('a'), keyFor('Z'), keyFor('0'), keyFor(')')], [{ scan: 4, shift: false }, { scan: 29, shift: true }, { scan: 39, shift: false }, { scan: 39, shift: true }])
 })
 
+const FAILURES = [['no-window', 'no-window'], ['blocked', 'failed'], ['partial', 'partial']]
 const request = (id, text) => Buffer.from(id ? encodeRequest(id, text) : [])
 
 test('渡す内容は、番号・文字数・UTF-16LE の文字列', () => {
@@ -140,7 +141,7 @@ async function timedOut(text) {
 test('前の送信への遅れた応答を、次の送信の成功にしない', async () => {
   // 長さの違う文字列、同じ長さの別の文字列
   for (const next of ['次の文字列', '鈴木']) {
-    for (const late of ['sent', 'no-window', 'blocked', 'duplicate']) {
+    for (const late of ['sent', 'no-window', 'blocked', 'partial', 'duplicate']) {
       const { sender, files } = await timedOut('山田')
       const arrived = []
       sender.onLate = text => arrived.push(text)
@@ -187,16 +188,44 @@ test('応答がなかった文字列の再送は、同じ番号を使い、二�
 test('待つのをやめた後に届いた応答は、その文字列が届いたことだけを知らせる', async () => {
   const { sender } = await timedOut('山田')
   const arrived = []
-  sender.onLate = text => arrived.push(text)
+  sender.onLate = (...result) => arrived.push(result)
   sender.read('novel-input: sent 9')
   assert.deepEqual(arrived, [])
   sender.read('novel-input: sent 1')
   sender.read('novel-input: sent 1')
-  assert.deepEqual(arrived, ['山田'])
+  assert.deepEqual(arrived, [['山田', 'sent']])
+})
+
+test('最初の失敗の応答がなくても、再送で「届いていた」と扱わず、次は新しい番号で送る', async () => {
+  for (const [kind, expected] of FAILURES) {
+    const { sender, files } = await timedOut('山田')
+    const resending = sender.send('山田')
+    sender.read(`novel-input: ${kind} 1`) // 補助プログラムは、同じ番号には同じ結果を返す
+    assert.equal(await resending, expected)
+    assert.deepEqual(files.slice(2), [request(1, '山田'), request()], '自動では送り直さない')
+    const again = sender.send('山田')
+    sender.read('novel-input: sent 2')
+    assert.equal(await again, 'sent')
+    assert.deepEqual(files.slice(4), [request(2, '山田'), request()])
+  }
+})
+
+test('失敗の応答が遅れて届いたら、その結果を知らせ、次は新しい番号で送る', async () => {
+  for (const [kind, expected] of FAILURES) {
+    const { sender, files } = await timedOut('山田')
+    const arrived = []
+    sender.onLate = (...result) => arrived.push(result)
+    sender.read(`novel-input: ${kind} 1`)
+    assert.deepEqual(arrived, [['山田', expected]])
+    const again = sender.send('山田')
+    sender.read('novel-input: sent 2')
+    assert.equal(await again, 'sent')
+    assert.deepEqual(files[2], request(2, '山田'))
+  }
 })
 
 test('どの失敗でも、渡した内容を残さない', async () => {
-  for (const [kind, expected] of [['blocked', 'failed'], ['no-window', 'no-window'], ['duplicate', 'already-sent']]) {
+  for (const [kind, expected] of [...FAILURES, ['duplicate', 'already-sent']]) {
     const { guest, files } = fakeGuest()
     const sender = new TextSender(guest)
     sender.read('novel-input: ready 1')

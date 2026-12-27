@@ -32,13 +32,16 @@ export function keyFor(char) {
   return null
 }
 
+// 補助プログラムの応答と、送信の結果。duplicate は、同じ番号ですべて入力済みのときだけ返る
+const RESULTS = { sent: 'sent', duplicate: 'already-sent', partial: 'partial', 'no-window': 'no-window', 'no-answer': 'no-answer', stopped: 'not-running' }
+
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 export class TextSender {
   /** @param {import('./guest-input.js').GuestInput} guest */
   constructor(guest, { answerTimeout = ANSWER_TIMEOUT } = {}) {
     this.lastId = 0
-    this.onLate = null // 応答がなかった送信について、後から届いたと分かったときに呼ぶ
+    this.onLate = null // 応答がなかった送信の結果が、後から分かったときに (文字列, 結果) で呼ぶ
     this.guest = guest
     this.answerTimeout = answerTimeout
     this.busy = false
@@ -66,16 +69,17 @@ export class TextSender {
     if (kind === 'ready') this.helper = 'ready'
     else if (kind === 'unavailable' || kind === 'start-failed') this.helper = 'failed'
     else if (this.pending?.id === value) this.pending.answer(kind)
-    else if (this.unconfirmed?.id === value && kind === 'sent') {
+    else if (this.unconfirmed?.id === value) {
+      // 結果が確定したので、次に送るときは新しい番号を使う
       const { text } = this.unconfirmed
       this.unconfirmed = null
-      this.onLate?.(text)
+      this.onLate?.(text, RESULTS[kind] ?? 'failed')
     }
     return { kind, value }
   }
 
   /**
-   * @returns {Promise<'sent' | 'busy' | 'not-running' | 'too-long' | 'helper-off' | 'helper-starting' | 'no-window' | 'no-answer' | 'already-sent' | 'failed'>}
+   * @returns {Promise<'sent' | 'busy' | 'not-running' | 'too-long' | 'helper-off' | 'helper-starting' | 'no-window' | 'no-answer' | 'already-sent' | 'partial' | 'failed'>}
    */
   async send(text) {
     if (this.busy) return 'busy'
@@ -124,7 +128,7 @@ export class TextSender {
       this.guest.rawKey(SCAN.ScrollLock, false)
       const kind = await answered
       if (kind === 'no-answer') this.unconfirmed = { id, text }
-      return { sent: 'sent', duplicate: 'already-sent', 'no-answer': 'no-answer', 'no-window': 'no-window', stopped: 'not-running' }[kind] ?? 'failed'
+      return RESULTS[kind] ?? 'failed'
     } finally {
       clearTimeout(timer)
       if (this.pending?.id === id) this.pending = null
