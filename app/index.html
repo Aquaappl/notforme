@@ -100,9 +100,14 @@
       <label for="mode">実行方式</label>
       <select id="mode" aria-describedby="modeHint">
         <option value="jit">高速（JIT）</option>
+        <option value="limited">制限付きJIT（実験）</option>
         <option value="interpreter">互換（JIT なし）</option>
       </select>
       <p id="modeHint" class="hint"></p>
+      <label class="check"><input type="checkbox" id="preloadWine" aria-describedby="preloadHint"> Wine をメモリに先読みする</label>
+      <p id="preloadHint" class="hint">実行環境の読み直しを減らします。メモリを約 93 MiB 追加で使います。ページが再読み込みされる場合はオフにしてください。作品本体は範囲読み込みのままです。</p>
+      <label class="check"><input type="checkbox" id="limitFrames"> 描画を間引く（目安 30 fps）</label>
+      <p class="hint">描画の負荷を抑えます。動きがぎこちない場合はオフにしてください。</p>
       <label class="check"><input type="checkbox" id="remember" aria-describedby="rememberNote"> 起動設定をこのブラウザに記憶する</label>
       <p id="rememberNote" class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
     </details>

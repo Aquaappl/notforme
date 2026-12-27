@@ -5,7 +5,7 @@ import { crc32 } from '../../app/js/core/crc32.js'
 import { defaultMode, engineSupported } from '../../app/js/launch/engine-support.js'
 import { Issues } from '../../app/js/launch/issues.js'
 import { NovelError } from '../../app/js/core/errors.js'
-import { guestCommand } from '../../app/js/launch/launcher.js'
+import { guestCommand, runtimeUrl } from '../../app/js/launch/launcher.js'
 import { errorPlace, LogBook, redactLine } from '../../app/js/launch/log-book.js'
 import { legacyKey, parseArgs, Profile } from '../../app/js/launch/profiles.js'
 import { analyzePixels } from '../../app/js/launch/screen-watch.js'
@@ -263,4 +263,18 @@ test('異常終了の種類は、既知の語と 8 桁の番号だけを公開�
   }
   const status = published('0024:err:module:loader_init Importing dlls for L"D:\\\\himitsu.exe" failed, status 123456789012')
   assert.match(status, /status=other/)
+})
+
+test('制限付き JIT と描画の間引きは独立して指定したときだけ有効になる', () => {
+  for (const mode of ['interpreter', 'jit', 'limited']) {
+    for (const limitFrames of [true, false]) {
+      const url = new URL(runtimeUrl({ mode, limitFrames, image: { url: 'data/wine.zip' }, desktop: '800x600', japanese: true }))
+      assert.ok(url.pathname.endsWith('/runtime/' + (mode === 'interpreter' ? 'st' : 'st-jit') + '/boxedwine.html'))
+      for (const flag of ['safe-memory', 'disableWasmJitForWrittenCode']) {
+        assert.equal(url.searchParams.get(flag), mode === 'limited' ? 'true' : null)
+      }
+      assert.equal(url.searchParams.get('skipFrameFPS'), limitFrames ? '30' : null)
+      assert.equal(url.searchParams.get('overlay'), 'ja-overlay.zip')
+    }
+  }
 })

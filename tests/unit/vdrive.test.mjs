@@ -169,3 +169,12 @@ test('診断する位置は、2 / 4 / 8 GiB の前後と末尾を含み、範囲
   assert.deepEqual(probeOffsets(10), [0])
   for (const small of [1, 5000, BLOCK, 2 ** 31 + 1]) assert.ok(probeOffsets(small).every(start => start >= 0 && start < small))
 })
+
+test('連続ヒットで LRU を組み替えず、別ブロックの読み込み後は新しい順を維持する', () => {
+  const cache = new BlockCache({ maxBytes: 2 * BLOCK, read: b => new Uint8Array(b.size) })
+  const file = new CowFile(new Source(new Range(6 * BLOCK)), cache, new WriteBudget())
+  for (const n of [0, 2, 0, 0, 4, 0]) read(file, n * BLOCK, 1)
+  assert.equal(cache.stats.requests, 3)
+  read(file, 2 * BLOCK, 1)
+  assert.equal(cache.stats.requests, 4)
+})

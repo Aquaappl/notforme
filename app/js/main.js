@@ -223,7 +223,7 @@ function renderSelection(info, archive) {
 function renderExe() {
   const path = $('exe').value
   const found = selection?.info.exes.find(exe => exe.path === path)
-  const { dir, args, japanese, textInput, mode, desktop } = selection?.profile?.get(path) ?? defaults()
+  const { dir, args, japanese, textInput, mode, desktop, preloadWine = false, limitFrames = false } = selection?.profile?.get(path) ?? defaults()
   $('workDir').value = dir
   if ($('workDir').selectedIndex < 0) $('workDir').value = AUTO
   $('args').value = args
@@ -231,6 +231,8 @@ function renderExe() {
   $('textInput').checked = textInput
   $('desktop').value = desktop
   if ($('desktop').selectedIndex < 0) $('desktop').value = defaults().desktop
+  $('preloadWine').checked = preloadWine
+  $('limitFrames').checked = limitFrames
   $('mode').value = mode
   if ($('mode').selectedIndex < 0) $('mode').value = defaults().mode
   $('exeNote').textContent = found ? [found.role + '（名前からの推定）', found.note].filter(Boolean).join('。') : ''
@@ -242,9 +244,9 @@ function renderPlay() {
 }
 
 $('exe').onchange = renderExe
-$('modeHint').textContent = isWebKit()
+$('modeHint').textContent = '制限付きJITは書き換えられたコードの高速化を抑えます。' + (isWebKit()
   ? 'Safari では「互換」が既定です。「高速」は、青い背景のまま作品の画面が出ないことを確認しています。'
-  : '「高速」で画面が出ない場合や途中で止まる場合は、「互換」を試してください。'
+  : '「高速」で画面が出ない場合や途中で止まる場合は、「互換」を試してください。')
 
 // 同じファイルを選び直しても change が起きるよう、開く直前に空へ戻す。
 // 選択の後に消すと、iOS が用意した一時コピーの寿命に影響しないとは言い切れないため避ける。
@@ -467,7 +469,8 @@ const playWindows = () => runTask('launch', async signal => {
       hint: ENGINE_REQUIREMENT + 'ロックダウンモードを使っている場合は、このサイトだけ除外してください。',
     })
   }
-  const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, textInput: $('textInput').checked, mode: $('mode').value, desktop: $('desktop').value }
+  const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, textInput: $('textInput').checked, mode: $('mode').value, desktop: $('desktop').value,
+    preloadWine: $('preloadWine').checked, limitFrames: $('limitFrames').checked }
   const { profile } = selection
   const warnings = []
   if ($('remember').checked && profile?.save(program, settings) === false) warnings.push('起動設定を記憶できませんでした。今回は記憶せずに起動します。')
@@ -503,12 +506,14 @@ const playWindows = () => runTask('launch', async signal => {
     japanese: settings.japanese,
     desktop: settings.desktop,
     mode: settings.mode,
+    preloadWine: settings.preloadWine,
+    limitFrames: settings.limitFrames,
     image,
     wineImage: file,
     inputHelper,
     saves: await saves.launch(),
   }, warnings)
-  log.event('launch', { mode: settings.mode, desktop: settings.desktop, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
+  log.event('launch', { mode: settings.mode, desktop: settings.desktop, limitFrames: settings.limitFrames, preloadWine: settings.preloadWine, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
   $('openComposer').hidden = false
   enterStage()
 }, { retry: play })

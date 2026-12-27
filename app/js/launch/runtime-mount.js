@@ -1,6 +1,6 @@
 // 実行用 iframe の中で動く。Boxedwine の shell から呼ばれ、仮想ドライブを用意する。
 import { NovelError } from '../core/errors.js'
-import { humanSize } from '../core/format.js'
+import { humanSize, MiB } from '../core/format.js'
 import { dirName } from '../files/paths.js'
 import { crossCheck, testKnownBytes } from '../drive/selftest.js'
 import { BlockCache, mountFile, Source, WriteBudget } from '../drive/vdrive.js'
@@ -87,7 +87,20 @@ export async function mountFiles(FS, Config) {
 export async function mountWineImage(FS, Config, loadIntoMemory) {
   const { wineImage } = host.launch
   host.stage('runtime')
-  if (wineImage && rangeReadable && (await crossCheck(wineImage)).ok) {
+  // OPFS の検査済みイメージだけを直接読む。ゲームや Wasm ヒープに全体を複製しない。
+  let bytes = null
+  if (host.launch.preloadWine && wineImage && wineImage.size <= 100 * MiB && wineImage.size === host.launch.image.size) {
+    try {
+      const buffer = await wineImage.arrayBuffer()
+      if (buffer.byteLength === wineImage.size) bytes = new Uint8Array(buffer)
+    } catch {
+      // 先読みできない環境では通常の経路を使う。
+    }
+  }
+  if (bytes) {
+    mountFile(FS, '/' + Config.rootZipFile, new Source(wineImage, bytes), { cache, budget, onError: onError('wine') })
+    host.imageMode('preloaded')
+  } else if (wineImage && rangeReadable && (await crossCheck(wineImage)).ok) {
     mountFile(FS, '/' + Config.rootZipFile, new Source(wineImage), { cache, budget, onError: onError('wine') })
     host.imageMode('range')
   } else {
