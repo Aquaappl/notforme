@@ -4,7 +4,9 @@ import { guessEncoding } from '../../app/js/archive/names.js'
 import { crc32 } from '../../app/js/core/crc32.js'
 import { defaultMode, engineSupported } from '../../app/js/launch/engine-support.js'
 import { Issues } from '../../app/js/launch/issues.js'
-import { LogBook, redactLine } from '../../app/js/launch/log-book.js'
+import { NovelError } from '../../app/js/core/errors.js'
+import { guestCommand } from '../../app/js/launch/launcher.js'
+import { errorPlace, LogBook, redactLine } from '../../app/js/launch/log-book.js'
 import { legacyKey, parseArgs, Profile } from '../../app/js/launch/profiles.js'
 import { analyzePixels } from '../../app/js/launch/screen-watch.js'
 import { crc32 as reference } from 'node:zlib'
@@ -18,7 +20,7 @@ test('起動設定を EXE ごとに記憶し、消せる', async () => {
   const storage = memoryStorage()
   const exes = [{ path: 'a.exe', size: 1 }, { path: 'b.exe', size: 2 }]
   const profile = await Profile.load(exes, storage)
-  assert.deepEqual(profile.get('a.exe'), { dir: '@auto', args: '', japanese: true, mode: 'jit' })
+  assert.deepEqual(profile.get('a.exe'), { dir: '@auto', args: '', japanese: true, textInput: true, mode: 'jit' })
   assert.equal(profile.save('a.exe', { dir: 'x', args: '-w\na b', japanese: false, mode: 'interpreter' }), true)
   profile.save('b.exe', { dir: '', args: '' })
   const again = await Profile.load(exes.toReversed(), storage)
@@ -144,11 +146,13 @@ test('公開用ログに、名前・パス・引数が残らない', () => {
     'secret',
   ]
   for (const line of lines) log.engine(line)
-  log.event('failed', { stage: 'mount', code: 'unexpected' }, 'ひみつ/secret が開けません')
+  log.failure(new NovelError('mount', 'unexpected', 'ひみつ/secret が開けません', { cause: new TypeError('secret') }))
+  log.exception(Object.assign(new Error('secret の本文'), { name: 'SecretError' }), { filename: 'https://example.com/secret/js/main.js?secret', line: 12 })
   const text = log.publicText('UA: x')
   assert.doesNotMatch(text, /secret|ひみつ|D:|game/)
   assert.match(text, /err:module:import_dll …/)
-  assert.match(text, /\[failed\] stage=mount code=unexpected/)
+  assert.match(text, /^\d\d:\d\d:\d\d\.\d{3} エラー 仮想ドライブの準備 \[unexpected\] cause=TypeError$/m)
+  assert.match(text, /エラー 画面の処理 \[unhandled-exception\] name=other at=js\/main\.js:12$/m)
   for (const word of ['secret arg', 'ひみつ/secret が開けません']) assert.ok(log.localText().includes(word))
   assert.equal(redactLine('Showing Window'), 'Showing Window')
   assert.equal(redactLine('Showing Window D:\\x'), '［省略 19 文字］')
@@ -158,7 +162,48 @@ test('ログは件数と長さに上限がある', () => {
   const log = new LogBook(() => 0)
   for (let i = 0; i < 5000; i++) log.engine('x'.repeat(2000) + i)
   assert.ok(log.localText().length < 400 * 520)
-  assert.ok(log.publicText().split('\n').length <= 402)
+  assert.ok(log.publicText().split('\n').length <= 408)
+})
+
+test('エラーは、後から大量の出力があっても失われない', () => {
+  const log = new LogBook(() => 0)
+  log.failure(new NovelError('directory', 'bad-zip', '壊れています'))
+  for (let i = 0; i < 3000; i++) {
+    log.engine('0024:fixme:x:line' + i)
+    log.engine('0024:err:x:line' + i)
+  }
+  for (const text of [log.publicText(), log.localText()]) {
+    assert.match(text, /^最新のエラー: .*\[bad-zip\]/m)
+    assert.equal(text.match(/\[bad-zip\]/g).length, 2, '見出しと、時系列の記録の両方に残る')
+    assert.match(text, /古い通常の記録を \d+ 件省略/)
+  }
+  for (let i = 0; i < 500; i++) log.event('e' + i, {}, { level: 'error', stage: 'wine' })
+  assert.match(log.publicText(), /^最新のエラー: .*\[e499\]/m)
+  assert.ok(log.entries.length <= 600)
+})
+
+test('同じ記録の連続は、回数にまとめる', () => {
+  const log = new LogBook(() => 0)
+  for (let i = 0; i < 3; i++) log.engine('0024:err:x:same detail')
+  assert.match(log.publicText(), /err:x:same … ×3$/m)
+})
+
+test('例外の場所は、このサイトのファイル名と行だけにする', () => {
+  assert.equal(errorPlace('https://a.example/notforme/js/files/zip.js', 3), 'js/files/zip.js:3')
+  for (const other of ['blob:https://a.example/ひみつ', 'D:\\ひみつ\\js.js', undefined]) assert.equal(errorPlace(other, 1), 'other')
+})
+
+test('DLL の名前は、配布元が決まっているものだけを公開用に載せる', () => {
+  const issues = new Issues()
+  issues.read('0024:err:module:import_dll Library MSVCP140.dll (which is needed by L"D:\\\\secret.exe") not found')
+  issues.read('0024:err:module:import_dll Library secret.dll (which is needed by L"D:\\\\secret.exe") not found')
+  assert.deepEqual(issues.list.map(issue => issue.facts.dll), ['msvcp140.dll', 'other'])
+})
+
+test('文字入力を使うときだけ、補助プログラムから作品を起動する', () => {
+  const launch = { program: 'a b/game.exe', args: ['x y'] }
+  assert.deepEqual(guestCommand(launch), ['D:\\a b\\game.exe', 'x y'])
+  assert.deepEqual(guestCommand({ ...launch, inputHelper: new ArrayBuffer(1) }), ['Z:\\opt\\novel04\\novel-input.exe', 'D:\\a b\\game.exe', 'x y'])
 })
 
 test('画面は、背景だけか、何か描かれているかを見分ける', () => {
@@ -190,4 +235,32 @@ test('CRC-32 は分割しても同じ', () => {
   const bytes = Uint8Array.from({ length: 1000 }, (_, i) => i * 7)
   assert.equal(crc32(bytes), reference(bytes))
   assert.equal(crc32(bytes.subarray(300), crc32(bytes.subarray(0, 300))), reference(bytes))
+})
+
+test('異常終了の種類は、既知の語と 8 桁の番号だけを公開用に載せる', () => {
+  const published = line => {
+    const issues = new Issues()
+    const { level, code, text, facts } = issues.read(line)
+    const log = new LogBook(() => 0)
+    log.engine(line)
+    log.event(code, facts, { detail: text, level, stage: 'wine' })
+    return log.publicText()
+  }
+  for (const [line, type] of [
+    ['wine: Unhandled private player name at address 12345678', 'other'],
+    ['wine: Unhandled himitsu', 'other'],
+    ['wine: Unhandled page fault himitsu at address 12345678', 'other'],
+    ['wine: Unhandled exception himitsu at address 12345678', 'other'],
+    ['wine: Unhandled exception code himitsu at address 12345678', 'other'],
+    ['wine: Unhandled exception code deadbeefcafe at address 12345678', 'other'],
+    ['wine: Unhandled page fault on read access to 00000000 at address 00401000 (thread 0024), starting debugger...', 'page-fault'],
+    ['wine: Unhandled division by zero at address 00401000 (thread 0024), starting debugger...', 'division-by-zero'],
+    ['wine: Unhandled exception 0xe06d7363 in thread 24 at address 7B0113E6 (thread 0024), starting debugger...', '0xe06d7363'],
+  ]) {
+    const text = published(line)
+    assert.match(text, new RegExp(`\\[unhandled\\] type=${type}$`, 'm'), line)
+    assert.doesNotMatch(text, /private|player|himitsu|cafe/i, line)
+  }
+  const status = published('0024:err:module:loader_init Importing dlls for L"D:\\\\himitsu.exe" failed, status 123456789012')
+  assert.match(status, /status=other/)
 })

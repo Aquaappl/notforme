@@ -12,6 +12,8 @@
 //   crash                         不正なアドレスを読んで異常終了する
 //   window                        ウィンドウを開き、入力を D:\probe-events.txt に記録する
 //                                 （空白キーで plugin.dll の読み込み、Esc で異常終了）
+//   notepad                       Wine 付属のメモ帳を開き、本文・選択範囲・カーソル・メニューの変化を
+//                                 D:\probe-notepad.txt に記録する（メモ帳を閉じるまで続ける）
 //   exit <コード>
 #include <windows.h>
 #include <shellapi.h>
@@ -175,6 +177,41 @@ static void show_window(HINSTANCE instance) {
     while (GetMessageW(&message, 0, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
 }
 
+static BOOL CALLBACK find_menu(HWND window, LPARAM found) {
+    wchar_t name[16];
+    if (IsWindowVisible(window) && GetClassNameW(window, name, 16) && !wcscmp(name, L"#32768")) *(HWND *)found = window;
+    return TRUE;
+}
+
+static void watch_notepad(void) {
+    static wchar_t text[2048], state[2400], last[2400];
+    wchar_t command[] = L"notepad.exe";
+    STARTUPINFOW startup = { .cb = sizeof startup };
+    PROCESS_INFORMATION process;
+    events = CreateFileW(L"D:\\probe-notepad.txt", GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, 0, 0);
+    if (!CreateProcessW(0, command, 0, 0, FALSE, 0, 0, 0, &startup, &process)) { event(L"error=%lu", GetLastError()); return; }
+    while (WaitForSingleObject(process.hProcess, 200) == WAIT_TIMEOUT) {
+        HWND window = FindWindowW(L"Notepad", 0), edit = window ? GetWindow(window, GW_CHILD) : 0, menu = 0;
+        RECT place = {0}, item = {0};
+        POINT cursor = {0};
+        DWORD from = 0, to = 0;
+        if (!edit) continue;
+        while (edit && !IsWindowVisible(edit)) edit = GetWindow(edit, GW_HWNDNEXT);
+        SendMessageW(edit, WM_GETTEXT, 2048, (LPARAM)text);
+        SendMessageW(edit, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+        GetCursorPos(&cursor);
+        GetWindowRect(edit, &place);
+        EnumWindows(find_menu, (LPARAM)&menu);
+        if (menu) GetWindowRect(menu, &item);
+        // 文字列は最後に置き、改行を ¶ に置き換えて 1 行にする
+        for (wchar_t *c = text; *c; c++) if (*c == L'\r' || *c == L'\n') *c = L'\x00b6';
+        _snwprintf(state, 2399, L"edit=%ld,%ld,%ld,%ld menu=%ld,%ld,%ld,%ld cursor=%ld,%ld select=%lu,%lu text=%ls",
+            place.left, place.top, place.right, place.bottom, item.left, item.top, item.right, item.bottom, cursor.x, cursor.y, from, to, text);
+        if (wcscmp(state, last)) { event(L"%ls", state); wcscpy(last, state); }
+    }
+    event(L"closed");
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR command, int show) {
     int count, code = 0;
     wchar_t directory[1024];
@@ -197,6 +234,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR command, int 
         else if (!wcscmp(name, L"load")) load(NEXT, put);
         else if (!wcscmp(name, L"crash")) crash();
         else if (!wcscmp(name, L"window")) { put(L"done"); show_window(instance); }
+        else if (!wcscmp(name, L"notepad")) { put(L"done"); watch_notepad(); }
         else if (!wcscmp(name, L"exit")) code = _wtoi(NEXT);
         else if (!wcscmp(name, L"--")) break;
     }

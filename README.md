@@ -9,8 +9,24 @@ iPhone の Safari を主な対象とする、端末内だけで動くノベル�
 ## 使い方
 
 1. ZIP またはフォルダを選びます。大きな作品は、無圧縮 ZIP64 かフォルダをおすすめします。
-2. 起動する EXE を選び、「Wine で起動を試す」を押します。初回は実行環境（約 100 MB）を取得し、端末内に保存します。
-3. ゲームなしで確かめるときは「ゲームなしで動作テスト」を押します。Wine 付属のメモ帳が開きます。
+2. 起動する EXE を選び、「起動する」を押します。初回は実行環境（約 100 MB）を取得し、端末内に保存します。
+3. ゲームなしで確かめるときは、「動作テスト・診断・一時データ」の「ゲームなしで動作テスト」を押します。Wine 付属のメモ帳が開きます。
+
+### スマートフォンでの操作
+
+| ボタン | 動作 |
+|---|---|
+| （なし） | 画面を直接タップすると、その場所を左クリックします |
+| タッチパッド | なぞるとカーソルが動きます。短いタップで左クリック、長押ししてからなぞるとドラッグです |
+| 左クリック・右クリック | カーソルの現在位置（直接タップでは最後にタップした位置）に届きます |
+| 文字入力 | 端末のキーボードで入力し、「送信」を押すと作品へ届きます。日本語は確定した文字だけを送ります |
+| キー | 矢印、決定、Ctrl などの操作ボタンを開閉します |
+
+日本語の入力は、文字入力の通知（`WM_CHAR`）を受け取る作品で使えます。IME の変換中の通知だけを見る作品、DirectInput だけで文字を読む作品には届きません。日本語非対応（ANSI）の作品には、文字コード 932 にない文字を送れません。
+
+### 失敗したとき
+
+「ログを開く」は、ホーム、エラーの表示、実行中、終了後のどこからでも使えます。はじめは必ず「公開用」が選ばれ、作品名、パス、引数、例外の本文は含みません。コピー、`.txt` での保存、対応するブラウザでは共有ができます。自動では送信しません。ログはページを閉じるか、iOS がページを再読み込みすると消えます。
 
 **この版では、ゲーム内の変更やセーブは終了時にすべて消えます。** 元のファイルは変更しません。
 
@@ -30,7 +46,7 @@ iPhone と Safari では、実行方式の既定が「互換（JIT なし）」�
 
 ## 開発
 
-必要なものは Node.js 22.2 以降、`curl`、`tar` です。
+必要なものは Node.js 22.2 以降、`curl`、`tar`、32 ビット Windows 用の mingw-w64 です（Ubuntu: `sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-win32`、macOS: `brew install mingw-w64`）。文字入力の補助プログラム（`native/novel-input.c`）のビルドに使います。
 
 ```sh
 npm run build        # dist/ を作成（依存物を取得し、SHA-256 を検証）
@@ -46,7 +62,6 @@ Ubuntu 24.04 での準備と実行です。
 
 ```sh
 npm ci
-sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-win32
 
 # Chromium
 npx playwright install --with-deps chromium
@@ -74,6 +89,7 @@ SAFARI_PLATFORM=ios-simulator npm run test:safari
 |---|---|
 | `NOVEL_CHROMIUM` | 使用する Chromium の実行ファイル |
 | `WEBKIT_PYTHON` | PyGObject が入っている Python（既定は `/usr/bin/python3`） |
+| `MINGW_CC` | 使用する C コンパイラ（既定は `i686-w64-mingw32-gcc`） |
 | `NOVEL_TEST_TMP` | 巨大なテストデータの置き場所 |
 
 ### 公開
@@ -89,7 +105,10 @@ SAFARI_PLATFORM=ios-simulator npm run test:safari
 | `app/js/archive` | ZIP / ZIP64 の目次、Deflate の展開（Worker） |
 | `app/js/storage` | 一時領域、タブ間の排他、Wine 実行環境の保存 |
 | `app/js/drive` | 同期の範囲読み込み、キャッシュ、書き込み差分、自己診断 |
-| `app/js/launch` | 起動、状態の判定、設定の記憶、ログ、操作ボタン |
+| `app/js/launch` | 起動、状態の判定、設定の記憶、ログの記録 |
+| `app/js/input` | タッチパッド、操作ボタン、文字入力 |
+| `app/js/ui` | ログの画面、コピー・保存・共有、表示範囲への追従 |
+| `native` | 文字入力を Wine へ渡す補助プログラム |
 | `scripts` | ビルド、Boxedwine への変更点、日本語環境の追加データ |
 | `tests` | 単体テストと、ブラウザでの受け入れテスト |
 

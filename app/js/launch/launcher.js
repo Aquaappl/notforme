@@ -1,6 +1,7 @@
 import { NovelError, STAGES, toNovelError } from '../core/errors.js'
 import { tryLock } from '../storage/session-store.js'
 import { Issues } from './issues.js'
+import { errorName, ESCAPES } from './log-book.js'
 
 const MODES = { jit: 'st-jit', interpreter: 'st' }
 const SLOW_AFTER = 90
@@ -22,6 +23,14 @@ function runtimeUrl({ mode, japanese, image }) {
   return url
 }
 
+const HELPER = 'Z:\\opt\\novel04\\novel-input.exe'
+
+/** Wine に渡すコマンド。文字入力を使うときは、補助プログラムが作品を起動する。 */
+export function guestCommand({ program, args, inputHelper }) {
+  const command = ['D:\\' + program.replaceAll('/', '\\'), ...args]
+  return inputHelper ? [HELPER, ...command] : command
+}
+
 /**
  * 実行用 iframe の作成と、起動状態の判定を受け持つ。
  * 状態は「処理中 / 背景だけ / 描画あり / 失敗」を区別し、描画ありでも作品の画面とは断定しない。
@@ -30,17 +39,15 @@ function runtimeUrl({ mode, japanese, image }) {
 export class Launcher {
   /**
    * @param {HTMLElement} slot
-   * @param {{log: import('./log-book.js').LogBook, onStatus: (status: {kind: string, text: string, issues: {level: string, text: string}[]}) => void}} options
+   * @param {{log: import('./log-book.js').LogBook, input: import('../input/guest-input.js').GuestInput, sender: import('../input/text-sender.js').TextSender, onStatus: (status: {kind: string, text: string, issues: {level: string, text: string}[]}) => void}} options
    */
-  constructor(slot, { log, onStatus }) {
+  constructor(slot, { log, input, sender, onStatus }) {
     this.slot = slot
     this.log = log
+    this.input = input
+    this.sender = sender
     this.onStatus = onStatus
     this.frame = null
-  }
-
-  get window() {
-    return this.frame?.contentWindow ?? null
   }
 
   /** @param {string[]} [warnings] 起動前に分かった、続行できる問題 */
@@ -52,7 +59,9 @@ export class Launcher {
     this.release = release
     this.state = { screen: '', failed: false, stage: 'runtime', windowed: false, since: performance.now(), mode: launch.mode, issues: new Issues() }
     for (const text of warnings) this.#record(this.state.issues.add('warn', 'settings', text))
-    window.novelHost = this.#host(launch)
+    this.sender.reset()
+    if (launch.inputHelper) this.sender.helper = 'starting'
+    window.novelHost = this.#host({ ...launch, command: guestCommand(launch) })
     this.#show()
     // 前回のメモリを確実に手放すため、iframe は使い回さず毎回作り直す。
     this.frame = document.createElement('iframe')
@@ -65,6 +74,10 @@ export class Launcher {
 
   stop() {
     clearInterval(this.timer)
+    this.input.releaseAll()
+    this.input.reset()
+    this.sender.reset()
+    if (this.frame) this.log.event('stopped', { drawn: Boolean(this.state.drawn) })
     if (this.frame) {
       this.frame.src = 'about:blank'
       this.frame.remove()
@@ -76,22 +89,30 @@ export class Launcher {
   }
 
   #host(launch) {
-    const { log, state } = this
+    const { log, state, sender } = this
     return {
       launch,
+      attach: window => this.input.attach(window),
+      fault: (error, place) => {
+        const engine = ['RuntimeError', 'CompileError', 'LinkError'].includes(error?.name)
+        log.exception(error, { ...place, stage: engine ? 'wasm' : 'page' })
+        if (!engine) return
+        state.failed ||= '実行環境が停止しました。'
+        this.#show()
+      },
       stage: (stage, progress) => {
         state.stage = stage
         state.progress = progress
-        if (!progress) log.event('stage', { name: stage })
+        if (!progress) log.event('stage', { name: stage }, { stage })
         this.#show()
       },
       selfTest: ({ ok, reason, offsets }) => {
-        log.event('selftest', { ok, checked: offsets.length, max: Math.max(0, ...offsets) }, reason)
+        log.event('selftest', { ok, checked: offsets.length, max: Math.max(0, ...offsets) }, { detail: reason, stage: 'selftest', level: ok ? 'info' : 'warn' })
         state.memoryMode = !ok
       },
       imageMode: mode => log.event('wine-image', { mode }),
       driveError: (type, error) => {
-        log.event('drive-error', { type, code: error?.code ?? error?.name ?? '' }, error?.message)
+        log.event('drive-error', { type, cause: errorName(error) }, { detail: error?.message, stage: type === 'space' ? 'storage' : 'mount', level: type === 'space' ? 'warn' : 'error' })
         this.#record(type === 'space'
           ? state.issues.add('warn', 'drive-space', '書き込みが上限（64 MiB）を超えました。作品には「空き容量なし」と伝えています。')
           : state.issues.add('error', 'drive-io', 'ゲームファイルの読み込みに失敗しました。ファイルが移動・削除された可能性があります。'))
@@ -104,11 +125,18 @@ export class Launcher {
       },
       fail: (stage, error) => {
         const failure = toNovelError(error, stage)
-        log.event('failed', { stage: failure.stage, code: failure.code }, failure.message)
+        log.failure(failure)
         state.failed = `${STAGES[failure.stage]}で失敗しました。${failure.message}${failure.hint}`
         this.#show()
       },
-      log: (text, isError) => {
+      log: (raw, isError) => {
+        const text = raw.replace(ESCAPES, '') // コンソール用の制御文字が先頭に付くことがある
+        const answer = sender.read(text)
+        if (answer) {
+          if (sender.helper === 'failed') log.event('input-helper', { result: answer.kind, status: answer.value }, { stage: 'input', level: 'warn' })
+          if (answer.kind === 'start-failed') this.#record(state.issues.add('error', 'cannot-open', 'EXE を開けませんでした。'))
+          return
+        }
         log.engine(text)
         this.#interpret(text, isError)
       },
@@ -124,22 +152,33 @@ export class Launcher {
       const halted = activity[1] === '0'
       if (halted !== state.halted) {
         state.halted = halted
-        if (halted) this.log.event('halted', { drawn: Boolean(state.drawn) })
+        if (halted) this.sender.end()
+        if (halted) this.log.event('halted', { drawn: Boolean(state.drawn) }, { stage: 'wine', level: 'warn' })
         this.#show()
       }
       return
     }
-    if (/^Showing Window/.test(text)) state.windowed = true
-    else if (/out of memory|memory access out of bounds|Cannot enlarge memory/i.test(text)) state.failed = 'メモリが不足しました。ほかのタブやアプリを閉じてやり直してください。'
-    else if (isError && /abort|runtimeerror|unable to prepare/i.test(text) && !/^wine:/.test(text)) state.failed = '実行環境が停止しました。'
-    else return this.#record(state.issues.read(text))
-    this.log.event('observed', { kind: state.failed ? 'failed' : 'window' })
+    if (/^Showing Window/.test(text)) {
+      state.windowed = true
+      this.log.event('observed', { kind: 'window' }, { stage: 'wine' })
+      return this.#show()
+    }
+    let code = 'out-of-memory'
+    if (/out of memory|memory access out of bounds|Cannot enlarge memory/i.test(text)) state.failed = 'メモリが不足しました。ほかのタブやアプリを閉じてやり直してください。'
+    else if (isError && /abort|runtimeerror|unable to prepare/i.test(text) && !/^wine:/.test(text)) {
+      code = 'engine-stopped'
+      state.failed = '実行環境が停止しました。'
+    } else return this.#record(state.issues.read(text))
+    this.sender.end()
+    this.log.event(code, { drawn: Boolean(state.drawn) }, { stage: 'wasm', level: 'error' })
     this.#show()
   }
 
   #record(issue) {
     if (!issue) return
-    this.log.event('issue', { level: issue.level, code: issue.code, drawn: Boolean(this.state.drawn) })
+    const { level, code, text, facts } = issue
+    const stage = { 'dll-missing': 'dll', 'start-failed': 'dll', 'drive-space': 'storage', 'drive-io': 'mount', settings: 'launch' }[code] ?? 'wine'
+    this.log.event(code, { ...facts, drawn: Boolean(this.state.drawn) }, { detail: text, stage, level })
     this.#show()
   }
 

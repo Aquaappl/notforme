@@ -245,7 +245,7 @@ export const idle = page => page.waitFor(() => document.querySelector('#progress
 export const readUi = page => page.eval(() => {
   const $ = id => document.getElementById(id)
   return {
-    message: $('message').hidden ? '' : $('message').textContent,
+    message: $('message').hidden ? '' : $('messageText').textContent,
     kind: $('message').dataset.kind,
     choices: !$('choices').hidden,
     canRemember: !$('remember').disabled,

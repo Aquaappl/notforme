@@ -9,7 +9,7 @@ const ALLOWED = [
   /^css\/[\w-]+\.css$/,
   /^js\/(\w+\/)?[\w-]+\.js$/,
   /^vendor\/zip\.js$/,
-  /^runtime\/novel\.css$/,
+  /^runtime\/novel(\.css|-input\.exe)$/,
   /^runtime\/st(-jit)?\/(boxedwine\.(js|wasm|css|html)|boxedwine-shell\.js|fsfs\.js)$/,
   /^data\/(TinyCore15Wine11\.0-web|ja-overlay)\.zip$/,
   /^data\/trial\/(start|notepad)\.exe$/,

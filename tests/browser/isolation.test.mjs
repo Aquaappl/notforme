@@ -137,7 +137,7 @@ const breakSyncRead = target => target.eval(() => {
       patch(inner)
       clearInterval(wait)
     }, 1)
-  }).observe(document.querySelector('#screen'), { childList: true })
+  }).observe(document.querySelector('#frame'), { childList: true })
 })
 
 test('同期読み込みが壊れていれば自己診断で検出し、小さな作品は代替方式で動かす', async () => {

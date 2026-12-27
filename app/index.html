@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- 読み込んだゲームの情報を外部へ送れないよう、通信先を配信元だけに限定する -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' blob:; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="text-scale" content="scale">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
 <title>NOVEL 04 | ローカルゲーム</title>
@@ -12,90 +13,108 @@
 <link rel="stylesheet" href="css/player.css">
 </head>
 <body>
-<main id="home">
-  <header>▣ NOVEL / 04 <small>● LOCAL ONLY</small></header>
-  <h1>ノベルゲームを開く</h1>
-  <p>作品の ZIP またはフォルダを選ぶと、形式の候補と EXE の種類を表示します。対象は 32 ビット x86 の Windows 作品です。</p>
+<main id="home" data-view="empty">
+  <header>
+    <h1>NOVEL 04 <small>端末の中だけで動くノベルゲームプレイヤー</small></h1>
+  </header>
 
-  <div id="drop" class="drop">
+  <section id="drop" class="drop" aria-labelledby="pickTitle">
+    <h2 id="pickTitle">作品を選ぶ</h2>
     <div class="pickers">
-      <button type="button" id="pickZip">ZIP / ZIP64 を選択</button>
       <button type="button" id="pickFolder">フォルダを選択</button>
+      <button type="button" id="pickZip">ZIP / ZIP64 を選択</button>
     </div>
-    <p>パソコンでは、フォルダをここにドロップできます。</p>
+    <p class="desktop">フォルダをここにドロップすることもできます。</p>
     <input hidden id="zipInput" type="file" accept=".zip,application/zip" aria-label="ZIP ファイル">
     <input hidden id="folderInput" type="file" webkitdirectory multiple aria-label="ゲームのフォルダ">
-  </div>
-  <details class="note">
-    <summary>10 GB 級の作品と iPhone での選び方</summary>
-    <ul>
-      <li>大きな作品は、<strong>無圧縮 ZIP64</strong> またはフォルダをおすすめします。必要な部分だけを読み込みます。</li>
-      <li>圧縮 ZIP は、展開後と同じ大きさの空き容量が必要です。</li>
-      <li>iPhone では「ファイル」アプリで端末に保存してから選択してください。フォルダの選択には iOS 18.4 以降が必要です。</li>
-    </ul>
-  </details>
+  </section>
 
-  <section id="progress" class="card" hidden aria-live="polite">
-    <strong id="progressStage"></strong>
-    <progress id="progressBar" max="1"></progress>
+  <section id="progress" class="card" hidden aria-label="準備の進み具合">
+    <p id="progressStage" role="status"></p>
+    <progress id="progressBar" max="1" aria-labelledby="progressStage"></progress>
     <span id="progressDetail"></span>
     <button type="button" id="cancel" class="quiet">中止</button>
   </section>
 
-  <div id="message" role="status" hidden></div>
+  <section id="message" hidden>
+    <div role="status"><strong id="messageKind"></strong><p id="messageText"></p></div>
+    <div class="row" id="messageActions">
+      <button type="button" id="retry" hidden>もう一度試す</button>
+      <button type="button" id="messageLog" class="quiet">ログを開く</button>
+    </div>
+  </section>
 
-  <section id="choices" class="card" hidden>
-    <dl id="report">
-      <dt>中身</dt><dd id="reportSize"></dd>
-      <dt>形式の推定<small>ファイル名から</small></dt><dd id="reportFormat"></dd>
-      <dt>EXE の判定<small>ヘッダーから</small></dt><dd id="reportExe"></dd>
+  <section id="choices" class="card" hidden aria-labelledby="choicesTitle">
+    <h2 id="choicesTitle">起動の準備</h2>
+    <dl class="report">
+      <dt>容量</dt><dd id="reportSize"></dd>
+      <dt>EXE</dt><dd id="reportExe"></dd>
       <dt>起動できるか</dt><dd>未確認（起動して確かめます）</dd>
     </dl>
     <label for="exe">起動する EXE</label>
-    <select id="exe"></select>
+    <select id="exe" aria-describedby="exeNote"></select>
     <p id="exeNote" class="hint"></p>
-    <label for="workDir">作業フォルダ</label>
-    <select id="workDir"></select>
-    <details>
-      <summary>起動引数と設定</summary>
+    <details id="settings">
+      <summary>詳しい設定（作業フォルダ・引数・言語）</summary>
+      <dl class="report"><dt>形式の推定<small>ファイル名から</small></dt><dd id="reportFormat"></dd></dl>
+      <label for="workDir">作業フォルダ</label>
+      <select id="workDir"></select>
       <label for="args">起動引数（1 行に 1 つ）</label>
-      <textarea id="args" rows="3" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
-      <p class="hint">空白を含む引数も、引用符なしでそのまま 1 行に書きます。通常は空欄です。</p>
+      <textarea id="args" rows="3" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-describedby="argsNote"></textarea>
+      <p id="argsNote" class="hint">空白を含む引数も、引用符なしでそのまま 1 行に書きます。通常は空欄です。</p>
       <label class="check"><input type="checkbox" id="japanese" checked> 日本語環境で起動する（文字コード 932・日本語フォント）</label>
+      <label class="check"><input type="checkbox" id="textInput" checked aria-describedby="textInputNote"> 日本語の文字入力を使う</label>
+      <p id="textInputNote" class="hint">文字を受け渡す小さなプログラムを、作品と一緒に動かします。起動が数秒長くなります。作品がうまく動かないときは外してください。IME の変換中の通知や DirectInput だけで文字を読む作品には、日本語は届きません。</p>
       <label for="mode">実行方式</label>
-      <select id="mode">
+      <select id="mode" aria-describedby="modeHint">
         <option value="jit">高速（JIT）</option>
         <option value="interpreter">互換（JIT なし）</option>
       </select>
       <p id="modeHint" class="hint"></p>
-      <label class="check"><input type="checkbox" id="remember"> 起動設定をこのブラウザに記憶する</label>
-      <p class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
+      <label class="check"><input type="checkbox" id="remember" aria-describedby="rememberNote"> 起動設定をこのブラウザに記憶する</label>
+      <p id="rememberNote" class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
     </details>
-    <p class="volatile"><strong>セーブは残りません。</strong>この版では、ゲーム内の変更やセーブは終了時にすべて消えます。元のファイルは変更しません。</p>
-    <button type="button" id="play">▶ Wine で起動を試す</button>
+    <p class="volatile"><strong>セーブは残りません。</strong>ゲーム内の変更やセーブは、終了時にすべて消えます。元のファイルは変更しません。</p>
+    <div class="launch"><button type="button" id="play">▶ 起動する</button></div>
+  </section>
+
+  <section class="help" aria-label="ヘルプ">
+    <button type="button" id="homeLog" class="quiet">ログを開く</button>
+    <details class="note">
+      <summary>対応する作品と、大きな作品の選び方</summary>
+      <ul>
+        <li>対象は 32 ビット x86 の Windows 作品です。</li>
+        <li>10 GB 級の作品は、フォルダか<strong>無圧縮 ZIP64</strong> をおすすめします。必要な部分だけを読み込みます。</li>
+        <li>圧縮 ZIP は、展開後と同じ大きさの空き容量が必要です。</li>
+        <li>iPhone では「ファイル」アプリで端末に保存してから選択してください。フォルダの選択には iOS 18.4 以降が必要です。</li>
+      </ul>
+    </details>
+    <details id="diagnostics">
+      <summary>動作テスト・診断・一時データ</summary>
+      <button type="button" id="trial" class="quiet">ゲームなしで動作テスト</button>
+      <p>Wine 付属のメモ帳を開きます。初回は実行環境（約 100 MB）を取得し、端末内に保存します。</p>
+      <ul id="checks"></ul>
+      <div class="row">
+        <button type="button" id="runChecks" class="quiet">読み込み経路を診断</button>
+        <button type="button" id="clearTemp" class="quiet">一時データを削除</button>
+        <button type="button" id="clearRuntime" class="quiet">保存した実行環境も削除</button>
+      </div>
+    </details>
   </section>
 
   <footer>
-    <button type="button" id="trial" class="quiet">ゲームなしで動作テスト</button>
-    <p>Wine 付属のメモ帳を開きます。初回は実行環境（約 100 MB）を取得し、端末内に保存します。</p>
-    <details id="diagnostics">
-      <summary>端末の診断と一時データ</summary>
-      <ul id="checks"></ul>
-      <button type="button" id="runChecks" class="quiet">読み込み経路を診断</button>
-      <button type="button" id="clearTemp" class="quiet">一時データを削除</button>
-      <button type="button" id="clearRuntime" class="quiet">保存した実行環境も削除</button>
-    </details>
     <p>ゲーム、ファイル名、引数、ログは外部に送信しません。信頼できる作品だけを選択してください。</p>
     <p>Boxedwine 26R2 · Wine 11.0 · 試作版 <a href="licenses/THIRD_PARTY.txt">ライセンス</a> <span id="build"></span></p>
   </footer>
 </main>
 
-<section id="stage" hidden>
-  <nav>
-    <button type="button" id="quit">← 終了</button>
-    <button type="button" id="fullscreen" hidden>全画面</button>
-    <button type="button" id="openLog">ログ</button>
-  </nav>
+<section id="stage" hidden aria-label="実行画面">
+  <div id="screen">
+    <div id="frame"></div>
+    <div id="trackPad" hidden aria-label="タッチパッド">
+      <svg id="cursor" viewBox="0 0 20 28" width="20" height="28" aria-hidden="true"><path d="M1 1v21l5-5 4 9 4-2-4-8h7z"/></svg>
+    </div>
+  </div>
   <div id="condition">
     <div id="status" role="status"></div>
     <div id="issues" role="alert" hidden>
@@ -103,17 +122,45 @@
       <button type="button" id="closeIssues" class="quiet">確認した</button>
     </div>
   </div>
-  <div id="screen"></div>
-  <div id="pad" aria-label="操作ボタン"></div>
+  <div id="controls" role="group" aria-label="実行中の操作">
+    <button type="button" id="quit" class="quiet">終了</button>
+    <button type="button" id="openLog" class="quiet">ログ</button>
+    <button type="button" id="fullscreen" class="quiet" hidden>全画面</button>
+    <button type="button" id="toggleTrackPad" class="quiet" aria-pressed="false">タッチパッド</button>
+    <button type="button" id="openComposer" class="quiet" aria-expanded="false" aria-controls="composer">文字入力</button>
+    <button type="button" id="togglePad" class="quiet" aria-expanded="true" aria-controls="pad">キー</button>
+  </div>
+  <div id="pad" role="group" aria-label="操作ボタン"></div>
+  <form id="composer" hidden aria-label="作品へ送る文字">
+    <label for="composerText">作品へ送る文字<small>作品の入力欄を選んでから送信します</small></label>
+    <div class="send">
+      <input id="composerText" type="text" maxlength="200" enterkeyhint="send" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="composerResult">
+      <button type="submit" id="sendText">送信</button>
+    </div>
+    <p id="composerResult" role="status"></p>
+    <div class="row">
+      <button type="button" id="composerBackspace" class="quiet" aria-label="作品の文字を 1 つ消す">⌫ 消す</button>
+      <button type="button" id="composerEnter" class="quiet">決定</button>
+      <button type="button" id="closeComposer" class="quiet">閉じる</button>
+    </div>
+  </form>
 </section>
 
-<dialog id="logDialog">
-  <h2>ログ</h2>
-  <label class="check"><input type="radio" name="logKind" value="public" checked> 公開用（パス・引数・ファイル名を除去）</label>
-  <label class="check"><input type="radio" name="logKind" value="local"> 端末内用（ファイル名や引数を含みます。公開しないでください）</label>
-  <textarea id="logText" readonly rows="14" aria-label="ログの内容"></textarea>
+<dialog id="logDialog" aria-labelledby="logTitle">
+  <h1 id="logTitle">ログ</h1>
+  <fieldset>
+    <legend>内容</legend>
+    <label class="check"><input type="radio" name="logKind" value="public" checked> 公開用（作品名・パス・引数・例外の本文を除去）</label>
+    <label class="check"><input type="radio" name="logKind" value="local"> 端末内用（詳細を含む）</label>
+  </fieldset>
+  <p id="localWarning" class="volatile" hidden><strong>公開しないでください。</strong>ファイル名、パス、引数など、作品や利用者が分かる情報を含みます。</p>
+  <textarea id="logText" readonly rows="12" aria-label="ログの内容"></textarea>
+  <button type="button" id="refreshLog" class="quiet" hidden></button>
+  <p id="logResult" role="status"></p>
   <div class="row">
-    <button type="button" id="copyLog">コピー</button>
+    <button type="button" id="copyLog" autofocus></button>
+    <button type="button" id="saveLog" class="quiet"></button>
+    <button type="button" id="shareLog" class="quiet" hidden></button>
     <button type="button" id="closeLog" class="quiet">閉じる</button>
   </div>
 </dialog>

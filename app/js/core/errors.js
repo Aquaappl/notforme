@@ -10,6 +10,10 @@ export const STAGES = {
   runtime: '実行環境の取得',
   mount: '仮想ドライブの準備',
   wine: 'Wine の実行',
+  wasm: 'WebAssembly の実行',
+  dll: 'DLL の読み込み',
+  input: '文字の送信',
+  page: '画面の処理',
 }
 
 export class NovelError extends Error {

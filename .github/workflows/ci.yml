@@ -23,6 +23,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: Windows 用のコンパイラ（文字入力の補助プログラム）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-win32
       - name: クリーンな状態からビルド（依存物は毎回 SHA-256 で検証）
         run: npm run build
       - name: 単体テスト
@@ -46,7 +50,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - name: テスト用のコンパイラ
+      - name: Windows 用のコンパイラ（補助プログラムとテスト用 EXE）
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-win32
@@ -80,6 +84,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: Windows 用のコンパイラ（補助プログラムとテスト用 EXE）
+        run: brew install mingw-w64
       - run: npm run build
       - run: sudo safaridriver --enable
       - run: npm run test:safari

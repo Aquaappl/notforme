@@ -9,7 +9,9 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { ROOT } from '../../scripts/deps.mjs'
 import { serve } from '../../scripts/serve.mjs'
-import { bigDeflate, MiB, remove, tempDir, writeZip } from '../support/fixtures.mjs'
+import { bigDeflate, MiB, probeExe, remove, tempDir, writeZip } from '../support/fixtures.mjs'
+import { readGuestFile } from '../support/guest.mjs'
+import { compose, drag, finger, notepad, pointAt, untilNotepad } from '../support/notepad.mjs'
 import { openSafari } from '../support/safari.mjs'
 
 const BIG = 330 * MiB + 77
@@ -26,6 +28,7 @@ before(async () => {
     { name: '作品/無圧縮.ks', data: Buffer.from([0xff, 0xfe, 0x42, 0x30]), flags: 0x800 },
     ...['start.exe', 'notepad.exe'].map(name => ({ name: '作品/' + name, data: readFileSync(join(ROOT, 'dist/data/trial', name)), method: 8, flags: 0x800 })),
   ])
+  writeZip(join(site, 'fixtures/probe.zip'), [{ name: 'probe.exe', data: probeExe() }])
   server = await serve(site)
   page = await openSafari(server.url)
 }, { timeout: 900000 })
@@ -36,6 +39,19 @@ after(async () => {
 })
 
 const idle = () => page.waitFor(() => document.querySelector('#progress').hidden && !document.querySelector('#pickZip').disabled, { timeout: 240000, what: '準備処理の完了' })
+
+async function openZip(name) {
+  await page.eval(async name => {
+    const blob = await (await fetch('fixtures/' + name)).blob()
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([blob], name, { type: 'application/zip' }))
+    const input = document.querySelector('#zipInput')
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  }, name)
+  await new Promise(resolve => setTimeout(resolve, 500))
+  await idle()
+}
 
 /** 実行画面の状態を、CI のログだけで追えるように出力する。 */
 async function report(t) {
@@ -127,17 +143,8 @@ test('OPFS の書き込み方式ごとの挙動', async t => {
 })
 
 test('展開後 320 MiB 以上の Deflate ZIP を開き、内容を照合する', async t => {
-  await page.eval(async () => {
-    const blob = await (await fetch('fixtures/game.zip')).blob()
-    const transfer = new DataTransfer()
-    transfer.items.add(new File([blob], 'game.zip', { type: 'application/zip' }))
-    const input = document.querySelector('#zipInput')
-    input.files = transfer.files
-    input.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-  await new Promise(resolve => setTimeout(resolve, 500))
-  await idle()
-  const ui = await page.eval(() => ({ kind: document.querySelector('#message').dataset.kind, message: document.querySelector('#message').textContent, size: document.querySelector('#reportSize').textContent }))
+  await openZip('game.zip')
+  const ui = await page.eval(() => ({ kind: document.querySelector('#message').dataset.kind, message: document.querySelector('#messageText').textContent, size: document.querySelector('#reportSize').textContent }))
   assert.equal(ui.kind, 'ok', ui.message)
   t.diagnostic(ui.size)
   const ranges = [0, MiB - 100, 200 * MiB, BIG - 5000].map(offset => [offset, 5000])
@@ -158,6 +165,75 @@ test('展開後 320 MiB 以上の Deflate ZIP を開き、内容を照合する'
 test('既定の設定で、ZIP の中の start.exe からメモ帳が画面に描かれる', { timeout: 600000 }, async t => {
   const used = await openNotepad(t, { seconds: 240 })
   if (used) assert.equal(used, 'interpreter', 'Safari の既定は JIT なし')
+})
+
+test('ログ: コピーの結果を正しく伝え、保存と共有を用意する', async t => {
+  await page.eval(() => document.querySelector('#homeLog').click())
+  await page.screenshot('log')
+  t.diagnostic(`ファイルの共有: ${await page.eval(() => (document.querySelector('#shareLog').hidden ? '使えない' : '使える'))}`)
+  await page.eval(() => document.querySelector('#copyLog').click())
+  const text = await page.waitFor(() => document.querySelector('#logResult').textContent, { what: 'コピーの結果' })
+  t.diagnostic('操作を伴わないコピー: ' + text)
+  if (!/^コピーしました/.test(text)) {
+    assert.match(text, /コピーできませんでした/)
+    assert.ok(await page.eval(() => {
+      const field = document.querySelector('#logText')
+      return field.selectionStart === 0 && field.selectionEnd === field.value.length
+    }), '手動でコピーできるよう、全体を選択する')
+  }
+  await page.eval(() => document.querySelector('#closeLog').click())
+})
+
+test('タッチパッドと文字入力が、Wine の中のメモ帳に反映される', { timeout: 600000 }, async t => {
+  await openZip('probe.zip')
+  await page.eval(() => {
+    document.querySelector('#args').value = 'notepad'
+    document.querySelector('#play').click()
+  })
+  await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 240000, what: '実行画面への切り替え' })
+  const started = Date.now()
+  const press = label => page.eval(label => [...document.querySelectorAll('#pad button')].find(item => item.textContent === label).click(), label)
+  try {
+    const { edit } = await untilNotepad(page, state => state.edit[2] > 0, 'メモ帳の表示', 240000)
+    t.diagnostic(`メモ帳の表示まで ${Date.now() - started} ms`)
+    await page.waitFor(() => !/起動して|背景/.test(document.querySelector('#status').textContent), { timeout: 60000, what: '描画の検出' })
+
+    await page.eval(() => document.querySelector('#openComposer').click())
+    assert.match(await compose(page, 'abc 123 !?'), /送信しました/)
+    await untilNotepad(page, state => state.text === 'abc 123 !?', '英数字の反映', 60000)
+    assert.match(await compose(page, ' 山田"太郎"'), /送信しました/)
+    await untilNotepad(page, state => state.text === 'abc 123 !? 山田"太郎"', '日本語の反映', 60000)
+    await page.screenshot('composer')
+    await page.eval(() => document.querySelector('#closeComposer').click())
+    await press('⌫')
+    await untilNotepad(page, state => state.text === 'abc 123 !? 山田"太郎', '1 文字の削除', 60000)
+
+    await page.eval(() => document.querySelector('#toggleTrackPad').click())
+    await pointAt(page, 20, 38)
+    await finger(page, [[200, 150]])
+    const { menu } = await untilNotepad(page, state => state.menu[2] > 0, 'メニューの表示', 60000)
+    await pointAt(page, 93, 38)
+    await untilNotepad(page, state => state.menu[0] > menu[0], 'ホバーによる切り替え', 60000)
+    await page.screenshot('trackpad-menu')
+    for (let i = 0; i < 2 && (await notepad(page)).menu[2]; i++) {
+      await press('Esc')
+      await new Promise(resolve => setTimeout(resolve, 2000))
+    }
+    await pointAt(page, edit[0] + 6, edit[1] + 10)
+    await finger(page, [[200, 150]])
+    await untilNotepad(page, state => state.select.join() === '0,0', '先頭をクリック', 60000)
+    await drag(page, [[200, 100], [215, 100], [230, 100], [245, 100]])
+    await untilNotepad(page, state => state.select[1] >= 2, 'ドラッグ選択', 60000)
+    const target = [edit[0] + 60, edit[1] + 40]
+    await pointAt(page, ...target)
+    await press('右クリック')
+    const context = await untilNotepad(page, state => state.menu[2] > 0, '右クリックのメニュー', 60000)
+    assert.ok(Math.abs(context.menu[0] - target[0]) < 8 && Math.abs(context.menu[1] - target[1]) < 8, `メニュー ${context.menu}、カーソル ${target}`)
+    await page.screenshot('right-click')
+  } finally {
+    t.diagnostic((await readGuestFile(page, '/d_drive/probe-notepad.txt')).split('\n').slice(-4).join(' / '))
+    await page.eval(() => document.querySelector('#quit').click())
+  }
 })
 
 // iOS の Safari 26.5 では、JIT ありだと青い背景のまま作品のウィンドウが描かれない。

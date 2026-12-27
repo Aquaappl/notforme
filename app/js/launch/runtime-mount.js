@@ -4,10 +4,15 @@ import { humanSize } from '../core/format.js'
 import { dirName } from '../files/paths.js'
 import { crossCheck, testKnownBytes } from '../drive/selftest.js'
 import { BlockCache, mountFile, Source, WriteBudget } from '../drive/vdrive.js'
+import { HELPER_DIR } from '../input/text-sender.js'
 import { MEMORY_FALLBACK_LIMIT } from './limits.js'
 import { ScreenWatch } from './screen-watch.js'
 
 const host = parent.novelHost
+// Boxedwine が入力の処理を登録する前に、親ページの処理をつなぐ
+host.attach(window)
+addEventListener('error', event => host.fault(event.error, { message: event.message, filename: event.filename, line: event.lineno }))
+addEventListener('unhandledrejection', event => host.fault(event.reason, {}))
 const cache = new BlockCache()
 const budget = new WriteBudget()
 let rangeReadable = false
@@ -36,7 +41,7 @@ async function diagnose(files, program) {
 }
 
 export async function mountFiles(FS, Config) {
-  const { files, program } = host.launch
+  const { files, program, inputHelper } = host.launch
   host.stage('selftest')
   const check = await diagnose(files, program)
   rangeReadable = check.ok
@@ -51,6 +56,11 @@ export async function mountFiles(FS, Config) {
 
   host.stage('mount')
   FS.mkdirTree(Config.d_drive)
+  if (inputHelper) {
+    FS.mkdirTree(HELPER_DIR)
+    FS.writeFile(HELPER_DIR + '/novel-input.exe', new Uint8Array(inputHelper))
+    FS.writeFile(HELPER_DIR + '/text.bin', new Uint8Array(0))
+  }
   const made = new Set([''])
   for (const [index, { path, blob, mtime }] of files.entries()) {
     const dir = dirName(path)

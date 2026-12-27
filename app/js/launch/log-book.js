@@ -1,8 +1,12 @@
-// 端末内ログ（パスや引数を含む）と、公開しても差し支えないログを分けて持つ。
+// 端末内ログ（パスや引数を含む）と、公開しても差し支えないログを、同じ記録から作り分ける。
+import { STAGES } from '../core/errors.js'
 
-const MAX_LINES = 400
 const MAX_LENGTH = 500
+// 種類ごとに上限を持つ。通常の出力がいくら増えても、エラーの記録は押し出されない。
+const LIMITS = { normal: 400, engineError: 100, error: 100 }
+const LEVELS = { info: '情報', warn: '警告', error: 'エラー' }
 const NOISE = /MIPS|compiledBlocks|ran main loop/
+export const ESCAPES = /\x1b\[[0-9;?]*[A-Za-z]/g
 
 // 公開用ログへそのまま載せてよい行。引数や名前が入り得ない、固定の文だけを許可する。
 const SAFE_LINES = [
@@ -23,57 +27,119 @@ export function redactLine(line) {
   return `［省略 ${line.length} 文字］`
 }
 
-const clip = (list, max) => (list.length > max ? list.splice(0, list.length - max) : list)
+// 例外の種類は、ブラウザが定める名前だけを載せる。作品やページが付けた名前は載せない。
+const ERROR_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
+  'CompileError', 'LinkError', 'RuntimeError', 'AbortError', 'DataCloneError', 'EncodingError', 'InvalidStateError', 'NetworkError',
+  'NoModificationAllowedError', 'NotAllowedError', 'NotFoundError', 'NotReadableError', 'NotSupportedError', 'OperationError',
+  'QuotaExceededError', 'SecurityError', 'TimeoutError', 'TypeMismatchError', 'UnknownError'])
+export const errorName = error => (ERROR_NAMES.has(error?.name) ? error.name : 'other')
+
+/** 例外の発生場所。このサイトのスクリプトの、ファイル名と行番号だけを取り出す。 */
+export function errorPlace(filename, line) {
+  const own = /\/((?:js|vendor|runtime)\/[\w./-]+\.(?:js|html|wasm))(?:$|[?#])/.exec(String(filename ?? ''))
+  return own ? own[1] + (Number.isInteger(line) ? ':' + line : '') : 'other'
+}
+
+const two = number => String(number).padStart(2, '0')
+const clock = time => {
+  const date = new Date(time)
+  return `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}.${String(date.getMilliseconds()).padStart(3, '0')}`
+}
+/** 例: 2026-12-26 22:57:03 */
+export const timestamp = time => {
+  const date = new Date(time)
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${clock(time).slice(0, 8)}`
+}
 
 export class LogBook {
   constructor(now = () => Date.now()) {
     this.now = now
-    this.reset()
+    this.entries = []
+    this.counts = { normal: 0, engineError: 0, error: 0 }
+    this.dropped = 0
+    this.added = 0 // これまでに追加した件数。表示中のログより新しい記録があるかの判定に使う
+    this.latest = null // 最新のエラー
+    this.onAdd = null
   }
 
-  reset() {
-    this.started = this.now()
-    this.lines = []
-    this.publicLines = []
-  }
-
-  #stamp() {
-    return ((this.now() - this.started) / 1000).toFixed(1).padStart(6) + 's '
+  #add(entry, bucket) {
+    this.added++
+    const last = this.entries.at(-1)
+    const same = last?.bucket === bucket && ['level', 'stage', 'local', 'open'].every(key => last[key] === entry[key])
+    if (same) {
+      last.count++
+      last.at = this.now()
+    } else {
+      this.entries.push({ ...entry, at: this.now(), count: 1, bucket })
+      if (++this.counts[bucket] > LIMITS[bucket]) {
+        this.entries.splice(this.entries.findIndex(item => item.bucket === bucket), 1)
+        this.counts[bucket]--
+        this.dropped++
+      }
+    }
+    if (bucket === 'error' && entry.level === 'error') this.latest = this.entries.at(-1)
+    this.onAdd?.()
   }
 
   /** Boxedwine / Wine の出力。端末内ログにだけ全文を残す。 */
-  engine(text) {
+  engine(raw) {
+    const text = raw.replace(ESCAPES, '').trimEnd()
     if (!text.trim() || NOISE.test(text)) return
-    this.lines.push(this.#stamp() + text.slice(0, MAX_LENGTH))
-    clip(this.lines, MAX_LINES)
-    const redacted = redactLine(text)
-    const last = this.publicLines.at(-1)
-    if (last?.text === redacted) last.count++
-    else this.publicLines.push({ stamp: this.#stamp(), text: redacted, count: 1 })
-    clip(this.publicLines, MAX_LINES)
+    const isError = /^(?:[0-9a-f]{4}:)?err:|^wine: /.test(text)
+    this.#add({ level: isError ? 'error' : 'info', stage: 'wine', local: text.slice(0, MAX_LENGTH), open: redactLine(text) }, isError ? 'engineError' : 'normal')
   }
 
   /**
    * プレイヤー自身の記録。
    * @param {string} code 固定の識別子
    * @param {Record<string, number|boolean|string>} facts 数値・真偽値・固定語だけを渡す
-   * @param {string} detail 端末内ログだけに残す説明
+   * @param {{detail?: string, level?: 'info'|'warn'|'error', stage?: keyof STAGES}} [options] detail は端末内ログだけに残す
    */
-  event(code, facts = {}, detail = '') {
-    const values = Object.entries(facts).map(([key, value]) => `${key}=${value}`).join(' ')
-    const text = `[${code}]${values ? ' ' + values : ''}`
-    this.lines.push(this.#stamp() + text + (detail ? ' ' + detail.slice(0, MAX_LENGTH) : ''))
-    clip(this.lines, MAX_LINES)
-    this.publicLines.push({ stamp: this.#stamp(), text, count: 1 })
-    clip(this.publicLines, MAX_LINES)
+  event(code, facts = {}, { detail = '', level = 'info', stage = '' } = {}) {
+    const values = Object.entries(facts).map(([key, value]) => ` ${key}=${value}`).join('')
+    const open = `[${code}]${values}`
+    this.#add({ level, stage, code, open, local: open + (detail ? ' ' + String(detail).slice(0, MAX_LENGTH) : '') }, level === 'info' ? 'normal' : 'error')
   }
 
-  localText() {
-    return this.lines.join('\n')
+  /** 段階つきのエラー。識別子がエラーコードになり、説明の文は端末内ログにだけ残る。 */
+  failure(error, level = 'error') {
+    const facts = error.cause ? { cause: errorName(error.cause) } : {}
+    this.event(error.code, facts, { detail: error.message, level, stage: error.stage })
+  }
+
+  /** どこでも処理されなかった例外。 */
+  exception(error, { filename, line, stage = 'page', message = '' } = {}) {
+    const place = errorPlace(filename, line)
+    this.event('unhandled-exception', { name: errorName(error), at: place }, { detail: error?.message || message, level: 'error', stage })
+  }
+
+  #line({ at, level, stage, count }, text) {
+    return [clock(at), LEVELS[level], STAGES[stage], text, count > 1 ? `×${count}` : ''].filter(Boolean).join(' ')
+  }
+
+  #text(kind, title, environment) {
+    const { latest } = this
+    return [
+      title,
+      `作成: ${timestamp(this.now())}（UTC${this.#offset()}）`,
+      environment,
+      latest ? `最新のエラー: ${this.#line(latest, latest[kind])}` : '最新のエラー: なし',
+      this.dropped ? `古い通常の記録を ${this.dropped} 件省略しています（エラーは別枠で保持）` : '',
+      '',
+      ...this.entries.map(entry => this.#line(entry, entry[kind])),
+    ].filter((line, index) => line || index === 5).join('\n')
+  }
+
+  #offset() {
+    const minutes = -new Date(this.now()).getTimezoneOffset()
+    return `${minutes < 0 ? '-' : '+'}${two(Math.floor(Math.abs(minutes) / 60))}:${two(Math.abs(minutes) % 60)}`
+  }
+
+  localText(environment = '') {
+    return this.#text('local', 'NOVEL 04 端末内用ログ（ファイル名・引数を含みます。公開しないでください）', environment)
   }
 
   publicText(environment = '') {
-    const body = this.publicLines.map(({ stamp, text, count }) => stamp + text + (count > 1 ? ` ×${count}` : ''))
-    return ['NOVEL 04 公開用ログ（パス・引数・ファイル名を除去済み）', environment, ...body].filter(Boolean).join('\n')
+    return this.#text('open', 'NOVEL 04 公開用ログ（名前・パス・引数・例外の本文を除去済み）', environment)
   }
 }
