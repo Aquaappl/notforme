@@ -167,7 +167,14 @@
   </div>
   <div id="condition">
     <div id="status" role="status"></div>
-    <div id="saveProblem" role="alert" hidden></div>
+    <div id="saveProblem" role="alert" hidden>
+      <p id="saveProblemText"></p>
+      <div id="saveChoice" class="row" hidden>
+        <button type="button" id="saveRetry">もう一度保存する</button>
+        <button type="button" id="saveDiscard" class="quiet">保存せずに終了</button>
+        <button type="button" id="saveBack" class="quiet">作品に戻る</button>
+      </div>
+    </div>
     <div id="audioBar" hidden>
       <div id="audioStopped" class="answer" role="alert" hidden>音が止まっています。<button type="button" id="resumeAudio">音を再開</button></div>
       <div id="stageAnswer" class="answer"></div>

@@ -524,13 +524,38 @@ function play() {
 }
 $('play').onclick = play
 
-/** 実行画面に残っている変更を保存する。応答がなくても、終了は止めない。 */
+const SAVE_TIMEOUT = 5000
+
+/**
+ * 実行画面に残っている変更を保存する。
+ * @returns {Promise<string>} 残らず保存できたら空。できなければ理由のコード。時間切れも、できなかったものとして扱う
+ */
 async function flushSaves() {
+  let timer
   try {
     const flushed = $('frame').querySelector('iframe')?.contentWindow.flushSaves?.()
-    await Promise.race([flushed, new Promise(resolve => setTimeout(resolve, 5000))])
+    return await Promise.race([flushed, new Promise(resolve => { timer = setTimeout(resolve, SAVE_TIMEOUT, 'save-timeout') })]) ?? ''
   } catch (error) {
     log.exception(error, { stage: 'storage' })
+    return 'save-failed'
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 終了してよいか。保存できなかったら、もう一度保存するか、捨てるかを選んでもらうまで、実行画面を残す。
+ * @returns {Promise<'saved' | 'discard' | 'back'>}
+ */
+async function saveBeforeQuit() {
+  for (;;) {
+    if (saves.store) saves.waiting()
+    const problem = await flushSaves()
+    if (!problem) return 'saved'
+    log.event('quit-unsaved', { cause: problem }, { stage: 'storage', level: 'warn' })
+    const answer = await saves.choose(problem)
+    log.event('quit-choice', { answer }, { stage: 'storage' })
+    if (answer !== 'retry') return answer
   }
 }
 addEventListener('pagehide', flushSaves)
@@ -541,8 +566,12 @@ $('quit').onclick = async () => {
   releaseAll() // 確認の表示中は、指を離したことが伝わらない
   if (!confirm(saves.store ? '実行を終了しますか？ 作品の中でセーブしていない進み具合は消えます。' : '実行を終了しますか？ ゲーム内の変更とセーブは消えます。')) return guest.focus()
   quitting = true
-  await flushSaves()
-  quitting = false
+  const outcome = await saveBeforeQuit().finally(() => { quitting = false })
+  if (outcome === 'back') {
+    saves.keepPlaying()
+    return guest.focus()
+  }
+  saves.settle()
   const failed = $('status').dataset.kind === 'error'
   if (document.fullscreenElement) document.exitFullscreen()
   setTrackPad(false)
@@ -552,7 +581,8 @@ $('quit').onclick = async () => {
   composer.clear()
   $('home').hidden = false
   saves.refresh().catch(() => {})
-  showMessage(failed ? 'error' : 'ok', failed ? '作品はエラーのまま終了しました。ログで原因を確かめられます。' : `終了しました。実行中のログは「ログを開く」から見られます。${times && '\n' + times}`, { retry: failed ? play : null })
+  const discarded = outcome === 'discard' ? '保存できていない変更を捨てました。' : ''
+  showMessage(failed ? 'error' : 'ok', failed ? `${discarded}作品はエラーのまま終了しました。ログで原因を確かめられます。` : `${discarded}終了しました。実行中のログは「ログを開く」から見られます。${times && '\n' + times}`, { retry: failed ? play : null })
   $('messageActions').hidden = $('messageLog').hidden = false
   $('messageLog').focus({ preventScroll: true })
   $('message').scrollIntoView({ block: 'center' })
