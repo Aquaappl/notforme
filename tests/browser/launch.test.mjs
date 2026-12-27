@@ -228,3 +228,17 @@ test('ZIP の中の EXE を、別のサブフォルダを作業フォルダに�
   assert.ok(lines.includes('file 5 .\\音楽.dat'))
   await quit(page)
 })
+
+test('制限付き JIT、先読み、描画間引きで検証用 EXE を起動する', { skip: BROWSER !== 'chromium' }, async () => {
+  await pickAndRead(page, 'folder', writeTree(join(dir, '速度'), { 'probe.exe': probeExe() }))
+  await page.eval(() => {
+    document.querySelector('#preloadWine').checked = true
+    document.querySelector('#limitFrames').checked = true
+  })
+  await launch(page, { args: ['window'], mode: 'limited' })
+  await untilDrawn()
+  const log = await publicLog(page)
+  assert.match(log, /\[wine-image\] mode=preloaded/)
+  assert.match(log, /\[wine-content\] ms=\d+ mode=limited/)
+  await quit(page)
+})

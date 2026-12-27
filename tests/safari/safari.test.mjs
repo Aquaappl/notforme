@@ -305,3 +305,8 @@ test('JIT ありでも、メモ帳が画面に描かれる', { timeout: 500000, 
   await openZip('game.zip')
   await openNotepad(t, { mode: 'jit', seconds: 100 })
 })
+
+test('制限付き JIT の描画を確認する', { timeout: 500000, todo: 'Safari での実験。描画の成否と経過時間を記録する' }, async t => {
+  await openZip('game.zip')
+  await openNotepad(t, { mode: 'limited', seconds: 100 })
+})

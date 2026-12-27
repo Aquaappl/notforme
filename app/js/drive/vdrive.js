@@ -31,6 +31,7 @@ export class BlockCache {
     this.maxBytes = maxBytes
     this.readRange = read
     this.blocks = new Map()
+    this.newest = null
     this.bytes = 0
     this.stats = { requests: 0, bytes: 0, hits: 0, retries: 0 }
   }
@@ -62,7 +63,8 @@ export class BlockCache {
     for (let i = 0; i < count; i++) {
       // subarray のままだと 1 ブロックだけ残っても 1 MiB 全体が解放されないため、複製する。
       const block = count === 1 ? data : data.slice(i * BLOCK, (i + 1) * BLOCK)
-      this.blocks.set(this.#key(source, index + i), block)
+      this.newest = this.#key(source, index + i)
+      this.blocks.set(this.newest, block)
       this.bytes += block.length
     }
     for (const [key, block] of this.blocks) {
@@ -85,8 +87,12 @@ export class BlockCache {
       const key = this.#key(source, index)
       let block = this.blocks.get(key)
       if (block) {
-        this.blocks.delete(key)
-        this.blocks.set(key, block)
+        // 同じブロックからの細かい連続読み込みでは LRU の順序は変わらない。
+        if (key !== this.newest) {
+          this.blocks.delete(key)
+          this.blocks.set(key, block)
+          this.newest = key
+        }
         this.stats.hits++
       } else {
         block = this.#load(source, index, Math.ceil((inner + length) / BLOCK))

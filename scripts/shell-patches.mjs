@@ -23,6 +23,13 @@ export const SHELL_PATCHES = [
         novelRuntime?.catch(error => novelHost.fail('runtime', error));
 `),
 
+  // NOVEL はサーバーに作品別 JIT キャッシュを置かない。空のDBの初期化と404待ちを省く。
+  {
+    find: "    var req = indexedDB.open('boxedwine-wasm-jit', 1);",
+    replace: `    if (novelHost && !Config.recordJITCache) return queueMicrotask(done);
+    var req = indexedDB.open('boxedwine-wasm-jit', 1);`,
+  },
+
   // 起動する EXE・引数・作業フォルダは URL に載せず、親ページから直接受け取る。
   {
     find: 'Config.Program = getExecutable();',

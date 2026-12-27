@@ -4,10 +4,10 @@ import { tryLock } from '../storage/session-store.js'
 import { Issues } from './issues.js'
 import { errorName, ESCAPES } from './log-book.js'
 
-const MODES = { jit: 'st-jit', interpreter: 'st' }
+const MODES = { jit: 'st-jit', limited: 'st-jit', interpreter: 'st' }
 const SLOW_AFTER = 90
 
-function runtimeUrl({ mode, japanese, image, desktop }) {
+export function runtimeUrl({ mode, japanese, image, desktop, limitFrames }) {
   const query = new URLSearchParams({
     root: image.url.split('/').pop(),
     rootBase: '../../data/',
@@ -17,6 +17,11 @@ function runtimeUrl({ mode, japanese, image, desktop }) {
     'wine-override': 'nomono',
     resolution: desktop,
   })
+  if (mode === 'limited') {
+    query.set('disableWasmJitForWrittenCode', 'true')
+    query.set('safe-memory', 'true')
+  }
+  if (limitFrames) query.set('skipFrameFPS', '30')
   let url = asset(`runtime/${MODES[mode] ?? MODES.jit}/boxedwine.html`) + '?' + query
   if (japanese) {
     // Boxedwine の shell は env を引用符つきの生の形でしか受け付けない。
@@ -121,7 +126,10 @@ export class Launcher {
       },
       screen: ({ state: screen, other }) => {
         log.event('screen', { state: screen, other: other.toFixed(4) })
-        if (screen === 'content') state.drawn = true
+        if (screen === 'content' && !state.drawn) {
+          state.drawn = true
+          log.event('wine-content', { ms: Math.round(performance.now() - state.since), mode: state.mode })
+        }
         state.screen = screen
         this.#show()
       },
@@ -215,7 +223,7 @@ export class Launcher {
     if (state.drawn) return status('warn', '背景だけの表示に戻りました。プログラムが終了した可能性があります。')
     if (state.screen === 'unknown') return status('warn', '画面の内容を自動では判定できません。作品の画面が出ているか、目で確かめてください。')
     const slow = seconds < SLOW_AFTER ? ''
-      : state.mode === 'jit' ? ' 終了して、実行方式を「互換（JIT なし）」にすると進む場合があります。'
+      : state.mode !== 'interpreter' ? ' 終了して、実行方式を「互換（JIT なし）」にすると進む場合があります。'
         : ' 時間がかかりすぎています。ログを確認してください。'
     if (state.windowed || state.screen === 'background') {
       return status('warn', `背景だけが表示されています（${seconds} 秒経過）。作品の画面はまだ確認できていません。${slow}`)
