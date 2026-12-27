@@ -20,7 +20,7 @@ test('起動設定を EXE ごとに記憶し、消せる', async () => {
   const storage = memoryStorage()
   const exes = [{ path: 'a.exe', size: 1 }, { path: 'b.exe', size: 2 }]
   const profile = await Profile.load(exes, storage)
-  assert.deepEqual(profile.get('a.exe'), { dir: '@auto', args: '', japanese: true, textInput: true, mode: 'jit' })
+  assert.deepEqual(profile.get('a.exe'), { dir: '@auto', args: '', japanese: true, textInput: true, mode: 'jit', desktop: '800x600' })
   assert.equal(profile.save('a.exe', { dir: 'x', args: '-w\na b', japanese: false, mode: 'interpreter' }), true)
   profile.save('b.exe', { dir: '', args: '' })
   const again = await Profile.load(exes.toReversed(), storage)

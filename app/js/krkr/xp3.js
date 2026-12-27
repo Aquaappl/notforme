@@ -142,6 +142,29 @@ const depth = path => path.split('/').length
 const base = path => path.split('/').pop().toLowerCase()
 const isStartup = path => path.replaceAll('\\', '/').toLowerCase() === 'startup.tjs'
 
+const SAMPLES = 8
+const MAX_SAMPLE = 1048576
+
+/**
+ * 起動スクリプトだけを標準の形で置き、残りに独自の保護をかけた作品がある。
+ * 小さめのファイルを全体から少しずつ取り出し、半分を超えてチェックサムと合わなければ、保護されていると見なす。
+ */
+async function isProtected(blob, index) {
+  const small = index.filter(file => file.size > 0 && file.size <= MAX_SAMPLE && !isStartup(file.path))
+  const step = Math.max(1, Math.floor(small.length / SAMPLES))
+  let checked = 0
+  let wrong = 0
+  for (let i = 0; i < small.length && checked < SAMPLES; i += step) {
+    checked++
+    try {
+      if (adler32(await extract(blob, small[i])) !== small[i].adler) wrong++
+    } catch {
+      wrong++
+    }
+  }
+  return wrong * 2 > checked
+}
+
 /**
  * @param {{path: string, blob: Blob}[]} files
  * @returns {Promise<null | {project: string, archives: number, verdict: string, plugins: string[], unread: number, video: boolean}>}
@@ -156,6 +179,7 @@ export async function diagnose(files) {
   const scripts = [] // { read(), path }
   let damaged = 0
   let startup = null
+  let locked = false
   for (const { path, blob } of named) {
     let index
     try {
@@ -169,6 +193,7 @@ export async function diagnose(files) {
       continue
     }
     result.archives++
+    locked ||= await isProtected(blob, index)
     result.video ||= index.some(file => /\.(wmv|mpe?g|avi|mp4)$/i.test(file.path))
     const entry = index.find(file => isStartup(file.path))
     if (entry && !startup) {
@@ -193,6 +218,7 @@ export async function diagnose(files) {
   } else if (damaged) {
     result.verdict = result.archives ? 'no-startup' : 'broken'
   }
+  if (result.verdict === 'ready' && locked) result.verdict = 'protected'
   if (result.verdict !== 'ready') return result
 
   if (!startup) for (const { path, blob } of files) if (/\.tjs$/i.test(path)) scripts.push({ size: blob.size, load: async () => new Uint8Array(await blob.slice(0, MAX_SCRIPT).arrayBuffer()) })

@@ -87,6 +87,22 @@ test('大きさの食い違う無圧縮の中身は、読み込む前に断る',
   await assert.rejects(extract(small, (await readIndex(small))[0]), { code: 'xp3-range' })
 })
 
+test('診断: 起動スクリプトだけが標準で、残りが保護された作品を見分ける', async () => {
+  const names = Array.from({ length: 30 }, (_, i) => `data${i}.bin`)
+  const files = Object.fromEntries([['startup.tjs', script], ...names.map(name => [name, name.repeat(50)])])
+  let count = 0
+  const lock = data => (count++ === 0 ? data : data.map(byte => byte ^ 0x5a)) // 先頭の startup.tjs はそのまま
+  assert.equal((await check(file('data.xp3', packXp3(files, { transform: lock })))).verdict, 'protected')
+  assert.equal((await check(file('data.xp3', packXp3(files)))).verdict, 'ready')
+  // 本体は標準でも、別のアーカイブが保護されていれば同じ
+  const other = packXp3({ 'a.bin': 'a'.repeat(99) }, { transform: data => data.map(byte => byte ^ 1) })
+  assert.equal((await check(file('data.xp3', packXp3(files)), file('voice.xp3', other))).verdict, 'protected')
+  // 1 つだけ壊れているものは、保護とは言わない
+  count = 0
+  const damaged = data => (count++ === 5 ? data.map(byte => byte ^ 1) : data)
+  assert.equal((await check(file('data.xp3', packXp3(files, { transform: damaged })))).verdict, 'ready')
+})
+
 test('診断: 未対応のプラグインを、文字コードによらず見つける', async () => {
   const text = 'Plugins.link("KAGParser.dll"); Plugins.link("extrans.dll");\nPlugins . link( \'plugin/Layer Ex.dll\' );'
   const wide = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])

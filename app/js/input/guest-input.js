@@ -53,7 +53,7 @@ export class GuestInput {
   surface() {
     const doc = this.getFrame()?.contentDocument
     const layer = doc?.getElementById('boxedwine-webgl-canvas-0')
-    if (layer?.width && layer.height && layer.checkVisibility()) return layer
+    if (layer?.width && layer.height && layer.checkVisibility({ visibilityProperty: true })) return layer
     const canvas = doc?.getElementById('canvas')
     return canvas?.width && canvas.height ? canvas : null
   }

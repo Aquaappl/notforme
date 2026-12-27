@@ -35,7 +35,10 @@ function fromLegacy(old) {
   return { last: old.last, items }
 }
 
-export const defaults = () => ({ dir: '@auto', args: '', japanese: true, textInput: true, mode: defaultMode() })
+/** Windows から見た画面の大きさ。広いほど鮮明だが、描く量が増える。最初のものが既定。 */
+export const DESKTOPS = ['800x600', '1024x768', '1280x720']
+
+export const defaults = () => ({ dir: '@auto', args: '', japanese: true, textInput: true, mode: defaultMode(), desktop: DESKTOPS[0] })
 
 /** サイトのデータ保存を禁止しているブラウザでは、localStorage を参照しただけで例外になる。 */
 function browserStorage() {

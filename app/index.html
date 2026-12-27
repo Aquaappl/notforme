@@ -90,6 +90,13 @@
       <label class="check"><input type="checkbox" id="japanese" checked> 日本語環境で起動する（文字コード 932・日本語フォント）</label>
       <label class="check"><input type="checkbox" id="textInput" checked aria-describedby="textInputNote"> 日本語の文字入力を使う</label>
       <p id="textInputNote" class="hint">文字を受け渡す小さなプログラムを、作品と一緒に動かします。起動が数秒長くなります。作品がうまく動かないときは外してください。IME の変換中の通知や DirectInput だけで文字を読む作品には、日本語は届きません。</p>
+      <label for="desktop">画面の大きさ</label>
+      <select id="desktop" aria-describedby="desktopHint">
+        <option value="800x600">800×600（標準）</option>
+        <option value="1024x768">1024×768</option>
+        <option value="1280x720">1280×720（横長の作品向け）</option>
+      </select>
+      <p id="desktopHint" class="hint">作品が画面の隅に小さく出るときは、大きくしてください。大きいほど鮮明ですが、動きは重くなります。</p>
       <label for="mode">実行方式</label>
       <select id="mode" aria-describedby="modeHint">
         <option value="jit">高速（JIT）</option>

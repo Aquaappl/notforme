@@ -218,12 +218,14 @@ function renderSelection(info, archive) {
 function renderExe() {
   const path = $('exe').value
   const found = selection?.info.exes.find(exe => exe.path === path)
-  const { dir, args, japanese, textInput, mode } = selection?.profile?.get(path) ?? defaults()
+  const { dir, args, japanese, textInput, mode, desktop } = selection?.profile?.get(path) ?? defaults()
   $('workDir').value = dir
   if ($('workDir').selectedIndex < 0) $('workDir').value = AUTO
   $('args').value = args
   $('japanese').checked = japanese
   $('textInput').checked = textInput
+  $('desktop').value = desktop
+  if ($('desktop').selectedIndex < 0) $('desktop').value = defaults().desktop
   $('mode').value = mode
   if ($('mode').selectedIndex < 0) $('mode').value = defaults().mode
   $('exeNote').textContent = found ? [found.role + '（名前からの推定）', found.note].filter(Boolean).join('。') : ''
@@ -458,7 +460,7 @@ const playWindows = () => runTask('launch', async signal => {
       hint: ENGINE_REQUIREMENT + 'ロックダウンモードを使っている場合は、このサイトだけ除外してください。',
     })
   }
-  const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, textInput: $('textInput').checked, mode: $('mode').value }
+  const settings = { dir: $('workDir').value, args: $('args').value, japanese: $('japanese').checked, textInput: $('textInput').checked, mode: $('mode').value, desktop: $('desktop').value }
   const { profile } = selection
   const warnings = []
   if ($('remember').checked && profile?.save(program, settings) === false) warnings.push('起動設定を記憶できませんでした。今回は記憶せずに起動します。')
@@ -492,12 +494,13 @@ const playWindows = () => runTask('launch', async signal => {
     args: parseArgs(settings.args),
     workDir: settings.dir === AUTO ? dirName(program) : settings.dir,
     japanese: settings.japanese,
+    desktop: settings.desktop,
     mode: settings.mode,
     image,
     wineImage: file,
     inputHelper,
   }, warnings)
-  log.event('launch', { mode: settings.mode, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
+  log.event('launch', { mode: settings.mode, desktop: settings.desktop, japanese: settings.japanese, args: parseArgs(settings.args).length, input: Boolean(inputHelper) }, { stage: 'launch' })
   $('openComposer').hidden = false
   enterStage()
 }, { retry: play })

@@ -163,6 +163,42 @@ test('既定の実行方式は WebKit だけ JIT なしで、もう一方の方�
   await quit(page)
 })
 
+test('隠れている真っ黒な描画面があっても、作品の画面を見落とさない', async () => {
+  const states = await page.eval(async () => {
+    const { ScreenWatch } = await import(window.novelBase + 'js/launch/screen-watch.js')
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const doc = frame.contentDocument
+    doc.body.innerHTML = '<canvas id="canvas" width="80" height="60"></canvas><canvas id="boxedwine-webgl-canvas-0" width="80" height="60"></canvas>'
+    const [main, layer] = doc.querySelectorAll('canvas')
+    layer.style.visibility = 'hidden'
+    const paint = (canvas, color, width) => Object.assign(canvas.getContext('2d'), { fillStyle: color }).fillRect(0, 0, width, 60)
+    paint(main, '#fff', 80)
+    paint(main, '#c33', 40)
+    paint(layer, '#000', 80)
+    const states = []
+    const watch = new ScreenWatch(doc, ({ state }) => states.push(state), 1e6)
+    watch.check()
+    layer.style.visibility = 'visible' // 使われ始めたら、上の描画面を見る
+    watch.check()
+    watch.stop()
+    frame.remove()
+    return states
+  })
+  assert.deepEqual(states, ['content', 'blank'])
+})
+
+test('Windows の画面の大きさを変えて起動できる', async () => {
+  await pickAndRead(page, 'folder', writeTree(join(dir, '画面'), { 'probe.exe': probeExe() }))
+  await launch(page, { exe: 'probe.exe', args: ['window'], desktop: '1280x720' })
+  await page.waitFor(() => document.querySelector('#status').dataset.kind === 'ok', { timeout: START_TIMEOUT, what: '描画の検出' })
+  assert.deepEqual(await page.eval(() => {
+    const { width, height } = document.querySelector('#screen iframe').contentDocument.querySelector('#canvas')
+    return [width, height]
+  }), [1280, 720])
+  assert.match(await publicLog(page), /desktop=1280x720/)
+  await quit(page)
+})
+
 test('画素を取得できない環境では、起動成功とも背景だけとも言わない', async () => {
   await pickAndRead(page, 'folder', join(dir, '入力'))
   await launch(page, { args: ['window'] })

@@ -4,7 +4,7 @@ import { BROWSER, idle } from './browser.mjs'
 export const START_TIMEOUT = BROWSER === 'webkit' ? 240000 : 150000
 
 /** 画面の操作で EXE と引数を設定し、起動する。 */
-export async function launch(page, { exe, args, workDir, mode, japanese, remember }) {
+export async function launch(page, { exe, args, workDir, mode, japanese, remember, desktop }) {
   await page.eval(options => {
     const $ = id => document.getElementById(id)
     if (options.exe) {
@@ -13,11 +13,12 @@ export async function launch(page, { exe, args, workDir, mode, japanese, remembe
     }
     if (options.args) $('args').value = options.args.join('\n')
     if (options.workDir !== undefined) $('workDir').value = options.workDir
+    if (options.desktop) $('desktop').value = options.desktop
     if (options.mode) $('mode').value = options.mode
     if (options.japanese !== undefined) $('japanese').checked = options.japanese
     if (options.remember !== undefined) $('remember').checked = options.remember
     $('play').click()
-  }, { exe, args, workDir, mode, japanese, remember })
+  }, { exe, args, workDir, mode, japanese, remember, desktop })
   await idle(page)
   await page.waitFor(() => !document.querySelector('#stage').hidden, { what: '実行画面への切り替え' })
 }
