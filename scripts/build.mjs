@@ -2,12 +2,16 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { DEPS, fetchDep, ROOT } from './deps.mjs'
 import { japaneseOverlay } from './ja-overlay.mjs'
 import { applyPatches, HTML_PATCHES, SHELL_PATCHES } from './shell-patches.mjs'
 import { checkSite } from './check-site.mjs'
+import { ENGINE_DIR, engineReady, SOURCES } from './build-krkr.mjs'
+import { demoFiles } from './krkr-demo.mjs'
+import { packXp3 } from './xp3-pack.mjs'
 
 const DIST = process.env.NOVEL_DIST || join(ROOT, 'dist')
 const WINE_IMAGE = 'TinyCore15Wine11.0-web.zip'
@@ -29,6 +33,8 @@ const commit = () => {
     return ''
   }
 }
+
+if (!engineReady()) throw new Error('吉里吉里エンジンがまだ作られていないか、古くなっています。先に npm run build:krkr を実行してください（Linux x86_64。手順は README）。')
 
 rmSync(DIST, { recursive: true, force: true })
 cpSync(join(ROOT, 'app'), DIST, { recursive: true })
@@ -105,10 +111,19 @@ for (const [name, content] of Object.entries(overlay)) {
 }
 write('data/ja-overlay.zip', await writer.close())
 
+// --- 吉里吉里エンジン（npm run build:krkr の結果）と、動作テスト用の自作データ
+const krkr = {}
+for (const name of ['krkr.js', 'krkr.wasm']) write('runtime/krkr/' + name, krkr[name] = readFileSync(join(ENGINE_DIR, name)))
+cpSync(join(ENGINE_DIR, 'licenses'), join(DIST, 'licenses/krkr'), { recursive: true })
+const face = await fonts.read('BIZUDGothic-Regular.ttf')
+write('data/BIZUDGothic-Regular.ttf', face)
+write('data/krkr-demo.xp3', packXp3(demoFiles()))
+const digest = createHash('sha256').update(krkr['krkr.js']).update(krkr['krkr.wasm']).update(face).digest('hex').slice(0, 12)
+
 // --- ライセンス表示
 cpSync(join(ROOT, 'licenses'), join(DIST, 'licenses'), { recursive: true })
 write('licenses/THIRD_PARTY.txt', [
-  'NOVEL 04 が配信に含む第三者のソフトウェア',
+  'NOVEL 05 が配信に含む第三者のソフトウェア',
   '',
   ...Object.values(DEPS).flatMap(({ file, url, sha256, license, source }) => [file, `  ライセンス: ${license}`, `  ソース: ${source}`, `  取得元: ${url}`, `  SHA-256: ${sha256}`, '']),
   'Boxedwine の boxedwine-shell.js と boxedwine.html には、起動設定の受け渡し、仮想ドライブ、',
@@ -116,7 +131,19 @@ write('licenses/THIRD_PARTY.txt', [
   'scripts/shell-patches.mjs にあります: https://github.com/Aquaappl/notforme',
   'boxedwine.js と boxedwine.wasm は変更していません。',
   '',
-  '全文: licenses/boxedwine/、licenses/zip.js.txt、licenses/BIZUDGothic-OFL.txt',
+  '--- 吉里吉里モード（runtime/krkr/） ---',
+  '',
+  'krkrsdl2 に変更を加えて WebAssembly に翻訳したものです。変更内容とビルド手順は、リポジトリの',
+  'krkr/ と scripts/build-krkr.mjs にあります。KAGParser は、吉里吉里２のデュアルライセンスのうち',
+  'GNU GPL を選んで使っています。このため、runtime/krkr/ の krkr.js と krkr.wasm は、全体として',
+  'GNU GPL バージョン 2 の条件で配布します。',
+  '',
+  ...SOURCES.repositories.flatMap(({ name, url, commit, license }) => [name, `  ライセンス: ${license}`, `  ソース: ${url}`, `  コミット: ${commit}`, '']),
+  ...Object.entries(SOURCES.files).filter(([name]) => name.startsWith('KAGParser')).flatMap(([name, { url, sha256 }]) => [name, '  ライセンス: GPL-2.0', `  取得元: ${url}`, `  SHA-256: ${sha256}`, '']),
+  ...SOURCES.ports.flatMap(({ name, url, license }) => [name, `  ライセンス: ${license}`, `  取得元: ${url}`, '']),
+  'Ogg Vorbis の読み込み（OggVorbisDecoder.cpp）', '  ライセンス: MIT', '  ソース: https://github.com/aurumple/krkr2web', '',
+  'Emscripten 3.1.58 の実行時ライブラリ', '  ライセンス: MIT', '  ソース: https://github.com/emscripten-core/emscripten', '',
+  '全文: licenses/boxedwine/、licenses/krkr/、licenses/zip.js.txt、licenses/BIZUDGothic-OFL.txt',
   '',
 ].join('\n'))
 
@@ -126,6 +153,7 @@ write('build.json', JSON.stringify({
   commit: commit(),
   wineImage: { url: 'data/' + WINE_IMAGE, name: DEPS.boxedwine.sha256.slice(0, 12) + '-wine.zip', size: image.length, crc32: crc32(image) },
   trial: TRIAL,
+  krkr: { version: digest, wasm: 'runtime/krkr/krkr.wasm', font: 'data/BIZUDGothic-Regular.ttf', fontName: 'BIZ UDGothic', demo: 'data/krkr-demo.xp3' },
 }, null, 2) + '\n')
 
 const { files, bytes } = checkSite(DIST)

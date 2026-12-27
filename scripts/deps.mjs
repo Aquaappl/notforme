@@ -11,8 +11,9 @@ export const DEPS = JSON.parse(readFileSync(join(ROOT, 'deps.json'), 'utf8'))
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
-export function fetchDep(name) {
-  const { file, url, sha256: expected } = DEPS[name]
+export const fetchDep = name => fetchFile(DEPS[name])
+
+export function fetchFile({ file, url, sha256: expected }) {
   const path = join(CACHE, file)
   if (existsSync(path)) {
     const bytes = readFileSync(path)

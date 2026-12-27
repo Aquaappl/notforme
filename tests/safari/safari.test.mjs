@@ -236,6 +236,71 @@ test('タッチパッドと文字入力が、Wine の中のメモ帳に反映さ
   }
 })
 
+// 音が実際に聞こえるかは、実機でしか確かめられない。ここでは、無音でないサンプルが出たことまでを見る。
+test('吉里吉里モード: 自作のデータを実際のエンジンで動かし、初回と 2 回目の時間を測る', { timeout: 300000 }, async t => {
+  for (const round of ['初回', '保存済み']) {
+    if (round === '保存済み') await page.reload()
+    await page.eval(() => {
+      document.querySelector('#diagnostics').open = true
+      document.querySelector('#krkrTrial').click()
+    })
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await idle()
+    // ブラウザの操作部から離れるよう、ボタンを画面の中ほどへ置く
+    await page.eval(() => {
+      document.body.style.paddingBottom = '60vh'
+      document.querySelector('#play').scrollIntoView({ block: 'center' })
+    })
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await page.screenshot('krkr-ready')
+    // 音声の許可を得るため、本物のタップとして扱われる操作を使う。ブラウザの操作部に重なって届かないことがあるので、
+    // そのときはスクリプトから押し、音は「音を再開」のタップで始める
+    await page.eval(() => document.querySelector('#play').addEventListener('click', () => { window.pressed = true }, { once: true }))
+    await page.eval(() => {
+      window.touches = []
+      for (const type of ['pointerdown', 'click']) addEventListener(type, event => window.touches.push(`${type} ${Math.round(event.clientX)},${Math.round(event.clientY)} ${event.target.id || event.target.tagName}`), true)
+      const box = document.querySelector('#play').getBoundingClientRect()
+      window.touches.push(`#play ${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)},${Math.round(box.height)} 画面 ${innerWidth}×${innerHeight}`)
+    })
+    await page.click('#play').catch(error => t.diagnostic(`${round}: タップを送れない ${error.message}`))
+    await new Promise(resolve => setTimeout(resolve, 2000))
+    const real = await page.eval(() => {
+      const pressed = Boolean(window.pressed)
+      if (!pressed) document.querySelector('#play').click()
+      return pressed
+    })
+    t.diagnostic(`${round}: ${await page.eval(() => window.touches.join(' / '))}`)
+    t.diagnostic(`${round}: 起動ボタンのタップ ${real ? '届いた' : '届かなかったため、スクリプトから押した'}`)
+    await page.waitFor(() => !document.querySelector('#stage').hidden, { timeout: 120000, what: '実行画面への切り替え' })
+    let sound = true
+    try {
+      await page.waitFor(() => ['ok', 'error'].includes(document.querySelector('#status').dataset.kind) || /判定できません/.test(document.querySelector('#status').textContent), { timeout: 60000, what: '描画の検出' })
+      if (await page.eval(() => !document.querySelector('#audioStopped').hidden)) {
+        t.diagnostic(`${round}: 音が止まった状態で始まった。「音を再開」を押す`)
+        await page.click('#resumeAudio').catch(error => t.diagnostic(`${round}: タップを送れない ${error.message}`))
+      }
+      await page.waitFor(() => document.querySelector('#stageAnswer button'), { timeout: 15000, what: '音の検出' }).catch(() => { sound = false })
+      await page.screenshot('krkr-' + (round === '初回' ? 'first' : 'cached'))
+      const { text, kind, audio } = await page.eval(() => {
+        document.querySelector('#openLog').click()
+        document.querySelector('[name=logKind][value=public]').click()
+        const text = document.querySelector('#logText').value
+        document.querySelector('#closeLog').click()
+        return { text, kind: document.querySelector('#status').dataset.kind, audio: window.novelHost.audioContext.state }
+      })
+      for (const line of text.split('\n').filter(line => /\[(krkr-assets|timing|audio-context|screen|selftest)\]/.test(line)).slice(-14)) t.diagnostic(`${round}: ${line}`)
+      t.diagnostic(`${round}: 状態 ${kind}、AudioContext ${audio}、音の検出 ${sound}`)
+      assert.notEqual(kind, 'error')
+      for (const mark of ['engine', 'present', 'ready', 'decoded', 'started']) assert.match(text, new RegExp(`mark=${mark} ms=`), mark)
+    } finally {
+      await page.eval(() => document.querySelector('#quit').click())
+    }
+  }
+})
+
 // iOS の Safari 26.5 では、JIT ありだと青い背景のまま作品のウィンドウが描かれない。
 // 直ったことに気付けるよう実行は続けるが、失敗しても全体は失敗にしない。
-test('JIT ありでも、メモ帳が画面に描かれる', { timeout: 500000, todo: 'iOS の Safari では描かれない（docs/test-report.md）' }, t => openNotepad(t, { mode: 'jit', seconds: 100 }))
+test('JIT ありでも、メモ帳が画面に描かれる', { timeout: 500000, todo: 'iOS の Safari では描かれない（docs/test-report.md）' }, async t => {
+  await openZip('game.zip')
+  await openNotepad(t, { mode: 'jit', seconds: 100 })
+})

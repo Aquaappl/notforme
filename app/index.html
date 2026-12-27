@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- 読み込んだゲームの情報を外部へ送れないよう、通信先を配信元だけに限定する -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' blob:; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'">
+<!-- 読み込んだゲームの情報を外部へ送れないよう、通信先を配信元だけに限定する。
+     wasm-unsafe-eval は WebAssembly の翻訳だけを許し、文字列からのスクリプト実行は許さない -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' blob:; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="text-scale" content="scale">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
-<title>NOVEL 04 | ローカルゲーム</title>
+<title>NOVEL 05 | ローカルゲーム</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/player.css">
 </head>
 <body>
 <main id="home" data-view="empty">
   <header>
-    <h1>NOVEL 04 <small>端末の中だけで動くノベルゲームプレイヤー</small></h1>
+    <h1>NOVEL 05 <small>端末の中だけで動くノベルゲームプレイヤー</small></h1>
   </header>
 
   <section id="drop" class="drop" aria-labelledby="pickTitle">
@@ -51,6 +52,20 @@
       <dt>EXE</dt><dd id="reportExe"></dd>
       <dt>起動できるか</dt><dd>未確認（起動して確かめます）</dd>
     </dl>
+    <fieldset id="engineChoice" hidden>
+      <legend>実行エンジン</legend>
+      <label class="check"><input type="radio" name="engine" id="engineCompat" value="compat" checked> 互換モード（Windows の環境ごと動かします）</label>
+      <label class="check"><input type="radio" name="engine" id="engineKrkr" value="krkr" aria-describedby="krkrVerdict"> 吉里吉里モード（実験）</label>
+      <p id="krkrVerdict" class="hint"></p>
+    </fieldset>
+    <div id="krkrSettings" hidden>
+      <p class="hint">EXE は使わず、作品のデータを吉里吉里のエンジンで直接動かします。起動は速くなりますが、動かない作品が多くあります。うまく動かないときは「互換モード」を選んでください。</p>
+      <div class="row">
+        <button type="button" id="soundTest" class="quiet">テスト音を鳴らす</button>
+        <span id="soundAnswer" class="answer" role="status"></span>
+      </div>
+    </div>
+    <div id="windowsSettings">
     <label for="exe">起動する EXE</label>
     <select id="exe" aria-describedby="exeNote"></select>
     <p id="exeNote" class="hint"></p>
@@ -74,6 +89,7 @@
       <label class="check"><input type="checkbox" id="remember" aria-describedby="rememberNote"> 起動設定をこのブラウザに記憶する</label>
       <p id="rememberNote" class="hint">EXE のパス、作業フォルダ、引数を保存します。秘密の情報は入力しないでください。チェックを外して起動すると、記憶を削除します。</p>
     </details>
+    </div>
     <p class="volatile"><strong>セーブは残りません。</strong>ゲーム内の変更やセーブは、終了時にすべて消えます。元のファイルは変更しません。</p>
     <div class="launch"><button type="button" id="play">▶ 起動する</button></div>
   </section>
@@ -93,6 +109,8 @@
       <summary>動作テスト・診断・一時データ</summary>
       <button type="button" id="trial" class="quiet">ゲームなしで動作テスト</button>
       <p>Wine 付属のメモ帳を開きます。初回は実行環境（約 100 MB）を取得し、端末内に保存します。</p>
+      <button type="button" id="krkrTrial" class="quiet">吉里吉里モードの動作テスト</button>
+      <p>自作の短いデータで、絵・文字・選択肢・音を確かめます。Wine の実行環境は使いません（初回の取得は約 10 MB）。</p>
       <ul id="checks"></ul>
       <div class="row">
         <button type="button" id="runChecks" class="quiet">読み込み経路を診断</button>
@@ -104,7 +122,7 @@
 
   <footer>
     <p>ゲーム、ファイル名、引数、ログは外部に送信しません。信頼できる作品だけを選択してください。</p>
-    <p>Boxedwine 26R2 · Wine 11.0 · 試作版 <a href="licenses/THIRD_PARTY.txt">ライセンス</a> <span id="build"></span></p>
+    <p>Boxedwine 26R2 · Wine 11.0 · krkrsdl2 · 試作版 <a href="licenses/THIRD_PARTY.txt">ライセンス</a> <span id="build"></span></p>
   </footer>
 </main>
 
@@ -117,6 +135,10 @@
   </div>
   <div id="condition">
     <div id="status" role="status"></div>
+    <div id="audioBar" hidden>
+      <div id="audioStopped" class="answer" role="alert" hidden>音が止まっています。<button type="button" id="resumeAudio">音を再開</button></div>
+      <div id="stageAnswer" class="answer"></div>
+    </div>
     <div id="issues" role="alert" hidden>
       <ul id="issueList"></ul>
       <button type="button" id="closeIssues" class="quiet">確認した</button>

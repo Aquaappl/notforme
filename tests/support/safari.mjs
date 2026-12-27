@@ -95,6 +95,24 @@ async function connect(driver, simulator, url) {
         await sleep(interval)
       }
     },
+    /** 利用者の操作として扱われるタップ。シミュレータで受け付けられないことがあるので、届いたかどうかは呼び出し側で確かめる。 */
+    async click(selector) {
+      const [x, y] = await page.eval(selector => {
+        const box = document.querySelector(selector).getBoundingClientRect()
+        return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]
+      }, selector)
+      await request('POST', session + '/actions', { actions: [{
+        type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' },
+        actions: [
+          { type: 'pointerMove', duration: 0, origin: 'viewport', x, y },
+          { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 80 }, { type: 'pointerUp', button: 0 },
+        ],
+      }] })
+    },
+    async reload() {
+      await request('POST', session + '/refresh', {})
+      await page.waitFor(() => window.novelReady, { what: 'main.js の読み込み' })
+    },
     async screenshot(name) {
       writeFileSync(join(RESULTS, name + '.png'), Buffer.from(await request('GET', session + '/screenshot'), 'base64'))
     },

@@ -1,6 +1,6 @@
-# NOVEL 04
+# NOVEL 05
 
-iPhone の Safari を主な対象とする、端末内だけで動くノベルゲームプレイヤーです。32 ビット x86 の Windows 作品を、[Boxedwine](https://github.com/danoon2/Boxedwine)（WebAssembly）上の Wine で起動します。
+iPhone の Safari を主な対象とする、端末内だけで動くノベルゲームプレイヤーです。32 ビット x86 の Windows 作品を、[Boxedwine](https://github.com/danoon2/Boxedwine)（WebAssembly）上の Wine で起動します。吉里吉里の作品は、Wine を使わずにデータを直接動かす「吉里吉里モード（実験）」も試せます。
 
 ゲーム、ファイル名、引数、ログ、セーブは外部へ送信しません。
 
@@ -11,6 +11,16 @@ iPhone の Safari を主な対象とする、端末内だけで動くノベル�
 1. ZIP またはフォルダを選びます。大きな作品は、無圧縮 ZIP64 かフォルダをおすすめします。
 2. 起動する EXE を選び、「起動する」を押します。初回は実行環境（約 100 MB）を取得し、端末内に保存します。
 3. ゲームなしで確かめるときは、「動作テスト・診断・一時データ」の「ゲームなしで動作テスト」を押します。Wine 付属のメモ帳が開きます。
+
+### 吉里吉里モード（実験）
+
+XP3 のある作品を選ぶと、「実行エンジン」に選択肢が出ます。既定は「互換モード」（Wine）です。
+
+- 起動が速く、初回の取得も約 10 MB で済みます。Wine の実行環境は使いません。
+- 独自のプラグイン（DLL）や保護、動画を使う作品は動きません。選んだときの診断で分かるものは、理由を表示します。保護の解除はしません。
+- 音が鳴らないときは、「テスト音を鳴らす」で端末の側を、実行中の「音を再開」で中断を確かめられます。
+
+対応する機能、候補の比較、計測値は [docs/krkr.md](docs/krkr.md) にあります。
 
 ### スマートフォンでの操作
 
@@ -42,13 +52,16 @@ iPhone と Safari では、実行方式の既定が「互換（JIT なし）」�
 
 ### 対象外
 
-64 ビットの EXE、16 ビットの EXE、.NET の作品、暗号化 ZIP、Deflate 以外の圧縮形式、DRM や外部認証が必要な作品。
+64 ビットの EXE、16 ビットの EXE、.NET の作品、暗号化 ZIP、Deflate 以外の圧縮形式、DRM や外部認証が必要な作品。吉里吉里モードには、これとは別の制約があります。
 
 ## 開発
 
 必要なものは Node.js 22.2 以降、`curl`、`tar`、32 ビット Windows 用の mingw-w64 です（Ubuntu: `sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-win32`、macOS: `brew install mingw-w64`）。文字入力の補助プログラム（`native/novel-input.c`）のビルドに使います。
 
+吉里吉里エンジンのビルドは Linux x86_64 で行い、`cmake`、`ninja`、`git`、`bzip2`、`python3` も使います（Ubuntu: `sudo apt-get install -y cmake ninja-build`）。
+
 ```sh
+npm run build:krkr   # 吉里吉里エンジンを作成（初回だけ 5〜10 分。取得元とコンパイラは固定）
 npm run build        # dist/ を作成（依存物を取得し、SHA-256 を検証）
 npm run serve        # http://127.0.0.1:8080/notforme/ で配信
 npm test             # 単体テスト（ブラウザ不要）
@@ -106,9 +119,11 @@ SAFARI_PLATFORM=ios-simulator npm run test:safari
 | `app/js/storage` | 一時領域、タブ間の排他、Wine 実行環境の保存 |
 | `app/js/drive` | 同期の範囲読み込み、キャッシュ、書き込み差分、自己診断 |
 | `app/js/launch` | 起動、状態の判定、設定の記憶、ログの記録 |
+| `app/js/krkr` | 吉里吉里モードの診断、起動、音声、計測 |
 | `app/js/input` | タッチパッド、操作ボタン、文字入力 |
 | `app/js/ui` | ログの画面、コピー・保存・共有、表示範囲への追従 |
 | `native` | 文字入力を Wine へ渡す補助プログラム |
+| `krkr` | 吉里吉里エンジンの取得元、パッチ、追加のソース、動作テストの自作データ |
 | `scripts` | ビルド、Boxedwine への変更点、日本語環境の追加データ |
 | `tests` | 単体テストと、ブラウザでの受け入れテスト |
 
@@ -119,5 +134,6 @@ SAFARI_PLATFORM=ios-simulator npm run test:safari
 配信物に含む第三者のソフトウェアは、ビルドすると `dist/licenses/THIRD_PARTY.txt` に一覧されます。
 
 - Boxedwine 26R2（GPL-2.0-or-later）と、同梱の Wine 11.0 など
+- 吉里吉里エンジン（`runtime/krkr/`）。krkrsdl2（MIT）などに、GPL を選んだ KAGParser を組み込んでいるため、全体は GPL-2.0
 - zip.js 2.8.11（BSD-3-Clause）
 - BIZ UDGothic 1.051（SIL OFL 1.1）

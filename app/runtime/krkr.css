@@ -1,0 +1,4 @@
+/* 吉里吉里モードの実行画面。 */
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: #000; overscroll-behavior: none; touch-action: none; }
+canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

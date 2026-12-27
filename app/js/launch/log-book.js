@@ -20,11 +20,13 @@ const SAFE_LINES = [
 // Wine の診断は「種別・チャンネル・関数」までに切り詰め、後ろの内容は捨てる。
 const WINE_LINE = /^(?:[0-9a-f]{4}:)?(err|warn|fixme):([a-z0-9_]+):([A-Za-z0-9_]+)/
 
+const hidden = line => `［省略 ${line.length} 文字］`
+
 export function redactLine(line) {
   if (SAFE_LINES.some(pattern => pattern.test(line))) return line
   const wine = WINE_LINE.exec(line)
   if (wine) return `${wine[1]}:${wine[2]}:${wine[3]} …`
-  return `［省略 ${line.length} 文字］`
+  return hidden(line)
 }
 
 // 例外の種類は、ブラウザが定める名前だけを載せる。作品やページが付けた名前は載せない。
@@ -81,12 +83,14 @@ export class LogBook {
     this.onAdd?.()
   }
 
-  /** Boxedwine / Wine の出力。端末内ログにだけ全文を残す。 */
-  engine(raw) {
+  /** Boxedwine / Wine、吉里吉里エンジンの出力。端末内ログにだけ全文を残す。 */
+  engine(raw, stage = 'wine') {
     const text = raw.replace(ESCAPES, '').trimEnd()
     if (!text.trim() || NOISE.test(text)) return
-    const isError = /^(?:[0-9a-f]{4}:)?err:|^wine: /.test(text)
-    this.#add({ level: isError ? 'error' : 'info', stage: 'wine', local: text.slice(0, MAX_LENGTH), open: redactLine(text) }, isError ? 'engineError' : 'normal')
+    // 吉里吉里の出力には、作品が書いた文がそのまま混ざる。Wine の書式に見えても載せない
+    const wine = stage === 'wine'
+    const isError = wine && /^(?:[0-9a-f]{4}:)?err:|^wine: /.test(text)
+    this.#add({ level: isError ? 'error' : 'info', stage, local: text.slice(0, MAX_LENGTH), open: wine ? redactLine(text) : hidden(text) }, isError ? 'engineError' : 'normal')
   }
 
   /**
@@ -136,10 +140,10 @@ export class LogBook {
   }
 
   localText(environment = '') {
-    return this.#text('local', 'NOVEL 04 端末内用ログ（ファイル名・引数を含みます。公開しないでください）', environment)
+    return this.#text('local', 'NOVEL 05 端末内用ログ（ファイル名・引数を含みます。公開しないでください）', environment)
   }
 
   publicText(environment = '') {
-    return this.#text('open', 'NOVEL 04 公開用ログ（名前・パス・引数・例外の本文を除去済み）', environment)
+    return this.#text('open', 'NOVEL 05 公開用ログ（名前・パス・引数・例外の本文を除去済み）', environment)
   }
 }

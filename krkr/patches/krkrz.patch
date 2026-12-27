@@ -1,0 +1,146 @@
+diff --git a/base/ScriptMgnIntf.cpp b/base/ScriptMgnIntf.cpp
+index 76ffe10..f8d57ca 100644
+--- a/base/ScriptMgnIntf.cpp
++++ b/base/ScriptMgnIntf.cpp
+@@ -16,6 +16,10 @@
+ #include "tjsDebug.h"
+ #include "tjsArray.h"
+ #include "ScriptMgnIntf.h"
++#ifdef __EMSCRIPTEN__
++#include "KAGParser.h"
++#include "novel_web.h"
++#endif
+ #include "StorageIntf.h"
+ #include "DebugIntf.h"
+ #include "WindowIntf.h"
+@@ -229,6 +233,10 @@ void TVPInitScriptEngine()
+ 	REGISTER_OBJECT(VertexBinder, TVPCreateNativeClass_VertexBinder());
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++	REGISTER_OBJECT(KAGParser, TVPCreateNativeClass_KAGParser());
++#endif
++
+ 	/* WaveSoundBuffer and its filters */
+ 	iTJSDispatch2 * waveclass = NULL;
+ 	REGISTER_OBJECT( WaveSoundBuffer, ( waveclass = TVPCreateNativeClass_SoundBuffer() ) );
+@@ -455,6 +463,9 @@ void TVPExecuteStorage(const ttstr &name, iTJSDispatch2 *context, tTJSVariant *r
+ 				throw;
+ 			}
+ 			delete stream;
++#ifdef __EMSCRIPTEN__
++			if( isbytecode ) NovelAfterScript();
++#endif
+ 			if( isbytecode ) return;
+ 		}
+ 	}
+@@ -484,6 +495,9 @@ void TVPExecuteStorage(const ttstr &name, iTJSDispatch2 *context, tTJSVariant *r
+ 			TVPScriptEngine->EvalExpression(buffer, result, context,
+ 				&shortname);
+ 	}
++#ifdef __EMSCRIPTEN__
++	if(!isexpression) NovelAfterScript();
++#endif
+ }
+ //---------------------------------------------------------------------------
+ void TVPCompileStorage( const ttstr& name, bool isrequestresult, bool outputdebug, bool isexpression, const ttstr& outputpath ) {
+@@ -588,6 +602,9 @@ void TVPExecuteStartupScript()
+ 		try
+ 		{
+ 			TVPAddLog( TVPInfoLoadingStartupScript + TVPStartupScriptName );
++#ifdef __EMSCRIPTEN__
++			NovelPrepareScripts();
++#endif
+ 			TVPExecuteStorage(TVPStartupScriptName);
+ 			TVPAddLog( (const tjs_char*)TVPInfoStartupScriptEnded );
+ 		}
+@@ -828,7 +845,11 @@ void TVPShowScriptException(eTJS &e)
+ 	{
+ 		ttstr errstr = (ttstr(TVPScriptExceptionRaised) + TJS_W("\n") + e.GetMessage());
+ 		TVPAddLog(ttstr(TVPScriptExceptionRaised) + TJS_W("\n") + e.GetMessage());
++#ifdef __EMSCRIPTEN__
++		NovelEvent("script-error", errstr);
++#else
+ 		Application->MessageDlg( errstr.AsStdString(), tjs_string(), mtError, mbOK );
++#endif
+ 		TVPTerminateSync(1);
+ 	}
+ }
+@@ -844,7 +865,11 @@ void TVPShowScriptException(eTJSScriptError &e)
+ 		TVPAddLog(ttstr(TVPScriptExceptionRaised) + TJS_W("\n") + e.GetMessage());
+ 		if(e.GetTrace().GetLen() != 0)
+ 			TVPAddLog(ttstr(TJS_W("trace : ")) + e.GetTrace());
++#ifdef __EMSCRIPTEN__
++		NovelEvent("script-error", errstr);
++#else
+ 		Application->MessageDlg( errstr.AsStdString(), Application->GetTitle(), mtStop, mbOK );
++#endif
+ 
+ #ifdef TVP_ENABLE_EXECUTE_AT_EXCEPTION
+ 		const tjs_char* scriptName = e.GetBlockNoAddRef()->GetName();
+diff --git a/base/TextStream.cpp b/base/TextStream.cpp
+index b01b64a..e9604ce 100644
+--- a/base/TextStream.cpp
++++ b/base/TextStream.cpp
+@@ -214,9 +214,17 @@ public:
+ 						nbuf[size] = 0; // terminater
+ 						if( encoding == TJS_W("UTF-8") ) {
+ 							BufferLen = TVPUtf8ToWideCharString((const char*)nbuf, NULL);
++#ifdef __EMSCRIPTEN__
++							// NOVEL 05: 吉里吉里２の作品は、印のない Shift_JIS で書かれている。UTF-8 として正しくなければ、そちらで読む
++							const bool sjis = BufferLen == (size_t)-1;
++							if(sjis) BufferLen = TJS_narrowtowidelen((tjs_nchar*)nbuf);
++#else
++							const bool sjis = false;
++#endif
+ 							if(BufferLen == (size_t)-1) TVPThrowExceptionMessage(TJSNarrowToWideConversionError);
+ 							Buffer = new tjs_char [ BufferLen +1];
+-							TVPUtf8ToWideCharString((const char*)nbuf, Buffer);
++							if(sjis) TJS_narrowtowide(Buffer, (tjs_nchar*)nbuf, BufferLen);
++							else TVPUtf8ToWideCharString((const char*)nbuf, Buffer);
+ 						} else if( encoding == TJS_W("Shift_JIS") ) {
+ 							BufferLen = TJS_narrowtowidelen((tjs_nchar*)nbuf);
+ 							if(BufferLen == (size_t)-1) TVPThrowExceptionMessage(TJSNarrowToWideConversionError);
+diff --git a/sound/WaveIntf.cpp b/sound/WaveIntf.cpp
+index a052504..3cec1c7 100644
+--- a/sound/WaveIntf.cpp
++++ b/sound/WaveIntf.cpp
+@@ -795,6 +795,9 @@ tTVPWaveDecoder * tTVPWDC_RIFFWave::Create(const ttstr & storagename,
+ #ifdef TVP_OPUS_DECODER_IMPLEMENT
+ extern void TVPRegisterOpusDecoderCreator();
+ #endif
++#ifdef __EMSCRIPTEN__
++extern void TVPRegisterVorbisDecoderCreator();
++#endif
+ //---------------------------------------------------------------------------
+ // tTVPWaveDecoder interface management
+ //---------------------------------------------------------------------------
+@@ -810,6 +813,9 @@ struct tTVPWaveDecoderManager
+ 		TVPRegisterWaveDecoderCreator(&RIFFWaveDecoderCreator);
+ #ifdef TVP_OPUS_DECODER_IMPLEMENT
+ 		TVPRegisterOpusDecoderCreator();
++#endif
++#ifdef __EMSCRIPTEN__
++		TVPRegisterVorbisDecoderCreator();
+ #endif
+ 	}
+ 
+diff --git a/visual/FreeType.cpp b/visual/FreeType.cpp
+index ed71dd3..6409dda 100644
+--- a/visual/FreeType.cpp
++++ b/visual/FreeType.cpp
+@@ -391,9 +391,13 @@ tBaseFreeTypeFace* tTVPFreeTypeFaceList::GetFace( const tjs_string& facename, tj
+ 			FontInfo* font = *f;
+ 			return new tGenericFreeTypeFace( ttstr( font->filename ), TVP_FACE_OPTIONS_FACE_INDEX( font->index ), font->file.get() );
+ 		}
+-	} else {
++	}
++	// NOVEL 05: 作品がフォントを追加した後も配信物のフォントを使えるようにし、
++	// 太字や斜体の書体がないときは標準の書体で描く（以前は例外になり、文章を表示できなかった）
++	{
+ 		FaceKey key( facename, options&( TVP_TF_ITALIC | TVP_TF_BOLD ) );
+ 		auto i = systemfont_.find( key );
++		if( i == systemfont_.end() ) i = systemfont_.find( FaceKey( facename, 0 ) );
+ 		if( i != systemfont_.end() ) {
+ 			FontInfo* font = i->second;
+ 			return new tGenericFreeTypeFace( font->path, ttstr( facename ), font->index );

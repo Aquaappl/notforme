@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { BROWSER, openPlayer, pickAndRead } from '../support/browser.mjs'
+import { BROWSER, idle, openPlayer, pickAndRead } from '../support/browser.mjs'
 import { fakeExe, fakeX64, probeExe, remove, tempDir, writeTree } from '../support/fixtures.mjs'
-import { launch, readGuestFile, START_TIMEOUT } from '../support/guest.mjs'
+import { launch, localLog, readGuestFile, START_TIMEOUT } from '../support/guest.mjs'
 
 let player, page, dir
 before(async () => {
@@ -178,4 +178,47 @@ test('実行画面: 320px・拡大した文字・キーボード表示中・PC �
     visualViewport.dispatchEvent(new Event('resize'))
   })
   assert.equal(await page.eval(() => document.querySelector('#stage').style.height), '')
+})
+
+test('吉里吉里モード: 画面に収まり、1 回のタップで 1 回だけ進む', async () => {
+  await page.eval(() => document.querySelector('#quit').click())
+  await page.waitFor(() => document.querySelector('#stage').hidden, { what: '終了' })
+  await page.resize(393, 740)
+  await page.eval(() => {
+    document.querySelector('#diagnostics').open = true
+    document.querySelector('#krkrTrial').click()
+  })
+  await idle(page)
+  assert.ok(await overflow() <= 0)
+  if (BROWSER === 'chromium') await page.page.tap('#soundTest')
+  else await page.eval(() => document.querySelector('#soundTest').click())
+  await buttonsFit('吉里吉里モードの選択後')
+  await page.eval(() => document.querySelector('#choices').scrollIntoView())
+  await page.screenshot('mobile-krkr-choices')
+  if (BROWSER === 'chromium') await page.page.tap('#play')
+  else await page.eval(() => document.querySelector('#play').click())
+  await page.waitFor(() => document.querySelector('#stageAnswer button'), { what: '音の検出' })
+  await buttonsFit('吉里吉里モードの縦画面')
+  await page.screenshot('mobile-krkr-run')
+  if (BROWSER !== 'chromium') return
+
+  const count = async pattern => [...(await localLog(page)).matchAll(pattern)].reduce((sum, [, times]) => sum + Number(times ?? 1), 0)
+  const touch = async () => {
+    const at = await page.eval(() => {
+      const box = document.querySelector('#screen iframe').getBoundingClientRect()
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+    })
+    await page.page.touchscreen.tap(at.x, at.y)
+    await settle()
+  }
+  const waits = /NOVEL05 wait(?: ×(\d+))?/g
+  const before = await count(waits)
+  await touch()
+  assert.equal(await count(waits), before + 1, '1 回のタップで 1 ページ進む')
+  await touch()
+  assert.equal(await count(/NOVEL05 choice 2(?: ×(\d+))?/g), 1)
+  await page.resize(740, 340)
+  await settle()
+  await buttonsFit('吉里吉里モードの横画面')
+  await page.screenshot('mobile-krkr-landscape')
 })

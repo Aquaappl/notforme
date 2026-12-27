@@ -10,10 +10,14 @@ const ALLOWED = [
   /^js\/(\w+\/)?[\w-]+\.js$/,
   /^vendor\/zip\.js$/,
   /^runtime\/novel(\.css|-input\.exe)$/,
+  /^runtime\/krkr\.(html|css)$/,
+  /^runtime\/krkr\/krkr\.(js|wasm)$/,
   /^runtime\/st(-jit)?\/(boxedwine\.(js|wasm|css|html)|boxedwine-shell\.js|fsfs\.js)$/,
   /^data\/(TinyCore15Wine11\.0-web|ja-overlay)\.zip$/,
+  /^data\/BIZUDGothic-Regular\.ttf$/,
+  /^data\/krkr-demo\.xp3$/,
   /^data\/trial\/(start|notepad)\.exe$/,
-  /^licenses\/([\w.-]+|boxedwine\/[\w.-]+)\.txt$/,
+  /^licenses\/([\w.-]+|(boxedwine|krkr)\/[\w.-]+)\.txt$/,
 ]
 
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(item => (item.isDirectory() ? walk(join(dir, item.name)) : [join(dir, item.name)]))
